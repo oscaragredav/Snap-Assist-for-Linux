@@ -234,6 +234,7 @@ def test_extension_bundle_contains_runtime_sources_when_packager_is_available():
 
 
 def test_preferences_are_visual_and_creation_is_null_safe():
+    extension = (EXTENSION / "extension.js").read_text(encoding="utf-8")
     prefs = (EXTENSION / "prefs.js").read_text(encoding="utf-8")
     presentation = (EXTENSION / "lib/native-presentation.js").read_text(
         encoding="utf-8"
@@ -258,6 +259,13 @@ def test_preferences_are_visual_and_creation_is_null_safe():
     assert "event.get_coords()" in presentation
     assert "get_transformed_position()" in presentation
     assert "global.stage.disconnect(this._stageCaptureId)" in presentation
+    for keypad_key in (
+        "KEY_KP_1", "KEY_KP_5", "KEY_KP_9", "KEY_KP_End",
+        "KEY_KP_Begin", "KEY_KP_Prior",
+    ):
+        assert keypad_key in presentation
+    assert "_sideSnapForWindow" in extension
+    assert "window-snapped" in extension
     assert "ensureVisibleInScrollView" in presentation
 
 

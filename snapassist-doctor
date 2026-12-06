@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Diagnóstico de sólo lectura. Nunca registra atajos, cambia canales ni mueve ventanas.
+DATA_HOME="${SNAPASSIST_DATA_HOME:-${XDG_DATA_HOME:-${HOME}/.local/share}}"
+BIN_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+failures=0
+warns=0
+ok() { printf 'OK   %s\n' "$*"; }
+warn() { printf 'WARN %s\n' "$*"; warns=$((warns + 1)); }
+fail() { printf 'FAIL %s\n' "$*"; failures=$((failures + 1)); }
+
+printf 'SnapAssist doctor (sólo lectura)\n'
+"${BIN_DIR}/snapassist-status" || fail 'no se pudo consultar el estado de los canales'
+
+for spec in 'stable:snapassist:snapassist.service' 'test:snapassist-test:snapassist-test.service'; do
+    IFS=: read -r channel instance unit <<<"$spec"
+    manifest="${DATA_HOME}/${instance}/install-manifest"
+    [[ -f "$manifest" ]] || continue
+    runtime="$(awk -F= '$1 == "runtime" {print $2; exit}' "$manifest")"
+    install_dir="$(awk -F= '$1 == "install_dir" {print $2; exit}' "$manifest")"
+    [[ -d "$install_dir/snapassist" ]] && ok "$channel: payload presente" || fail "$channel: payload ausente"
+    if systemctl --user is-active --quiet "$unit" 2>/dev/null; then ok "$channel: servicio activo"; else warn "$channel: servicio no activo"; fi
+    if [[ "$runtime" == gnome ]]; then
+        uuid="$(awk -F= '$1 == "extension_uuid" {print $2; exit}' "$manifest")"
+        if command -v gnome-extensions >/dev/null 2>&1 && gnome-extensions list --enabled 2>/dev/null | grep -Fxq "$uuid"; then
+            ok "$channel: extensión GNOME habilitada"
+        else
+            warn "$channel: extensión GNOME no habilitada"
+        fi
+        if [[ -x /usr/bin/python3 && -d "$install_dir/snapassist" ]]; then
+            if PYTHONPATH="$install_dir" /usr/bin/python3 -m snapassist.health --timeout "${SNAPASSIST_DOCTOR_TIMEOUT:-3}" >/dev/null 2>&1; then
+                ok "$channel: protocolo GNOME responde"
+            else
+                fail "$channel: protocolo GNOME no responde"
+            fi
+        fi
+    elif [[ "$runtime" == x11 ]]; then
+        [[ -n "${DISPLAY:-}" ]] && ok "$channel: DISPLAY=${DISPLAY}" || warn "$channel: no hay DISPLAY en esta terminal"
+        [[ "${XDG_SESSION_TYPE:-}" == x11 ]] && ok "$channel: sesión X11" || warn "$channel: runtime X11 fuera de una sesión X11"
+    else
+        fail "$channel: runtime desconocido: ${runtime:-vacío}"
+    fi
+done
+
+if (( failures )); then printf 'Resultado: %d fallo(s), %d aviso(s).\n' "$failures" "$warns"; exit 1; fi
+printf 'Resultado: sin fallos, %d aviso(s).\n' "$warns"

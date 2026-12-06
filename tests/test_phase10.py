@@ -87,6 +87,22 @@ def test_installer_is_idempotent_in_an_isolated_tree():
         assert "source_dirty=" in manifest
         assert "installed_at_utc=" in manifest
         assert (base / "bin" / "snapassist-channel").stat().st_mode & 0o111
+        assert (base / "bin" / "snapassist-status").stat().st_mode & 0o111
+        assert (base / "bin" / "snapassist-doctor").stat().st_mode & 0o111
+
+        status = subprocess.run(
+            [str(base / "bin" / "snapassist-status"), "--json"],
+            env=env, check=True, capture_output=True, text=True,
+        )
+        report = json.loads(status.stdout)
+        assert report["channels"][0]["channel"] == "stable"
+        assert report["channels"][0]["version"] == "2.0.0.dev0"
+        doctor = subprocess.run(
+            [str(base / "bin" / "snapassist-doctor")],
+            env=env, capture_output=True, text=True,
+        )
+        assert doctor.returncode == 0
+        assert "payload presente" in doctor.stdout
 
         first_main = (installed / "snapassist" / "main.py").read_bytes()
         subprocess.run(command, cwd=ROOT, env=env, check=True, capture_output=True)

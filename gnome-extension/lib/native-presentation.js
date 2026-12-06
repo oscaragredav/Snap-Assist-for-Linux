@@ -318,8 +318,26 @@ export class NativePresentation {
             this._move(1);
             return Clutter.EVENT_STOP;
         }
+        // Con NumLock apagado Clutter traduce el keypad a End/Down/Next,
+        // etc.  No depender de que llegue KEY_KP_n: ambos modos deben elegir
+        // el mismo elemento y consumir el evento para que no mueva la ventana.
+        const keypadIndex = new Map([
+            [Clutter.KEY_KP_1, 0], [Clutter.KEY_KP_End, 0],
+            [Clutter.KEY_KP_2, 1], [Clutter.KEY_KP_Down, 1],
+            [Clutter.KEY_KP_3, 2], [Clutter.KEY_KP_Next, 2],
+            [Clutter.KEY_KP_4, 3], [Clutter.KEY_KP_Left, 3],
+            [Clutter.KEY_KP_5, 4], [Clutter.KEY_KP_Begin, 4],
+            [Clutter.KEY_KP_6, 5], [Clutter.KEY_KP_Right, 5],
+            [Clutter.KEY_KP_7, 6], [Clutter.KEY_KP_Home, 6],
+            [Clutter.KEY_KP_8, 7], [Clutter.KEY_KP_Up, 7],
+            [Clutter.KEY_KP_9, 8], [Clutter.KEY_KP_Prior, 8],
+        ]).get(symbol);
         if (symbol >= Clutter.KEY_1 && symbol <= Clutter.KEY_9) {
             this._activate(symbol - Clutter.KEY_1);
+            return Clutter.EVENT_STOP;
+        }
+        if (keypadIndex !== undefined) {
+            this._activate(keypadIndex);
             return Clutter.EVENT_STOP;
         }
         return Clutter.EVENT_PROPAGATE;

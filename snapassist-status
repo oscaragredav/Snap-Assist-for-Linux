@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Estado de sólo lectura de las dos instalaciones posibles de SnapAssist.
+DATA_HOME="${SNAPASSIST_DATA_HOME:-${XDG_DATA_HOME:-${HOME}/.local/share}}"
+JSON=0
+[[ "${1:-}" != "--json" || $# -eq 1 ]] || { echo 'Uso: snapassist-status [--json]' >&2; exit 2; }
+[[ "${1:-}" != "--json" ]] || JSON=1
+
+manifest_value() {
+    local instance="$1" key="$2" manifest="${DATA_HOME}/$1/install-manifest"
+    [[ -f "$manifest" ]] || return 0
+    awk -F= -v wanted="$key" '$1 == wanted {sub(/^[^=]*=/, ""); print; exit}' "$manifest"
+}
+
+unit_state() {
+    local unit="$1"
+    if systemctl --user is-active --quiet "$unit" 2>/dev/null; then printf active
+    elif systemctl --user cat "$unit" >/dev/null 2>&1; then printf inactive
+    else printf not-installed
+    fi
+}
+
+extension_state() {
+    local uuid="$1"
+    [[ -n "$uuid" ]] || { printf none; return; }
+    command -v gnome-extensions >/dev/null 2>&1 || { printf unknown; return; }
+    if gnome-extensions list --enabled 2>/dev/null | grep -Fxq "$uuid"; then printf enabled; else printf disabled; fi
+}
+
+if [[ $JSON -eq 1 ]]; then
+    printf '{"channels":['
+fi
+first=1
+for spec in 'stable:snapassist:snapassist.service' 'test:snapassist-test:snapassist-test.service'; do
+    IFS=: read -r channel instance unit <<<"$spec"
+    version="$(manifest_value "$instance" version)"; runtime="$(manifest_value "$instance" runtime)"
+    commit="$(manifest_value "$instance" commit)"; uuid="$(manifest_value "$instance" extension_uuid)"
+    state="$(unit_state "$unit")"; ext="$(extension_state "$uuid")"
+    if [[ $JSON -eq 1 ]]; then
+        [[ $first -eq 1 ]] || printf ','; first=0
+        python3 -c 'import json,sys; print(json.dumps(dict(zip(("channel","service","state","version","runtime","commit","extension"),sys.argv[1:]))), end="")' "$channel" "$unit" "$state" "${version:-unknown}" "${runtime:-unknown}" "${commit:-unknown}" "$ext"
+    else
+        printf '%s: %s; versión=%s; runtime=%s; extensión=%s; commit=%s\n' "$channel" "$state" "${version:-no instalado}" "${runtime:-n/a}" "$ext" "${commit:-n/a}"
+    fi
+done
+[[ $JSON -eq 0 ]] || printf ']}\n'

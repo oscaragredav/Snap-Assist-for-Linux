@@ -147,6 +147,8 @@ unit_template="${unit_template//@EXEC_START@/${EXEC_START}}"
 printf '%s\n' "${unit_template}" >"${UNIT_DIR}/${UNIT_NAME}"
 install -m 0755 "${SOURCE_DIR}/snapassist-channel" "${BIN_HOME}/snapassist-channel"
 install -m 0755 "${SOURCE_DIR}/snapassist-manage" "${BIN_HOME}/snapassist-manage"
+install -m 0755 "${SOURCE_DIR}/snapassist-status" "${BIN_HOME}/snapassist-status"
+install -m 0755 "${SOURCE_DIR}/snapassist-doctor" "${BIN_HOME}/snapassist-doctor"
 
 EXTENSION_UUID=""
 if [[ ( "${CHANNEL}" == "test" || "${RUNTIME}" == "gnome" ) && -d "${SOURCE_DIR}/gnome-extension" ]]; then

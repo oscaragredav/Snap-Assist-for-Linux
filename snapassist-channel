@@ -2,12 +2,12 @@
 set -euo pipefail
 
 usage() {
-    echo "Uso: snapassist-channel stable|test|status" >&2
+    echo "Uso: snapassist-channel [menu|stable|test|status|download-release stable|test]" >&2
     exit 2
 }
 
-target="${1:-}"
-[[ $# -eq 1 ]] || usage
+target="${1:-menu}"
+[[ "${target}" == "download-release" ]] || [[ $# -eq 1 || $# -eq 0 ]] || usage
 
 stable_unit="snapassist.service"
 test_unit="snapassist-test.service"
@@ -57,33 +57,66 @@ health_check() {
     fi
 }
 
-show_status() {
-    for entry in "stable:snapassist:${stable_unit}" "test:snapassist-test:${test_unit}"; do
-        IFS=: read -r channel instance unit <<<"${entry}"
-        if systemctl --user is-active --quiet "${unit}"; then
-            state="active"
-        elif systemctl --user cat "${unit}" >/dev/null 2>&1; then
-            state="inactive"
-        else
-            state="not-installed"
-        fi
-        version="$(manifest_value "${instance}" version)"
-        runtime="$(manifest_value "${instance}" runtime)"
-        extension="$(manifest_value "${instance}" extension_uuid)"
-        extension_state="none"
-        if [[ -n "${extension}" ]]; then
-            extension_state="disabled"
-            extension_enabled "${extension}" && extension_state="enabled"
-        fi
-        printf '%s: %s version=%s runtime=%s extension=%s\n' \
-            "${channel}" "${state}" "${version:-unknown}" \
-            "${runtime:-unknown}" "${extension_state}"
-    done
+show_status() { "$(dirname -- "$0")/snapassist-status"; }
+
+download_release() {
+    local channel="$1" api archive_root archive source_url download_dir
+    [[ "$channel" == stable || "$channel" == test ]] || usage
+    command -v curl >/dev/null 2>&1 || { echo 'Error: instala curl para descargar releases.' >&2; return 1; }
+    api="${SNAPASSIST_RELEASE_API_URL:-https://api.github.com/repos/oscaragredav/Snap-Assist-for-Linux/releases/latest}"
+    download_dir="${SNAPASSIST_DOWNLOAD_DIR:-${XDG_DOWNLOAD_DIR:-${HOME}/Downloads}}"
+    install -d "$download_dir"
+    archive_root="$(mktemp -d "${TMPDIR:-/tmp}/snapassist-release.XXXXXX")"
+    trap 'rm -rf -- "$archive_root"' RETURN
+    curl --fail --location --retry 2 --silent --show-error \
+        --header 'Accept: application/vnd.github+json' \
+        --user-agent 'SnapAssist-updater' "$api" -o "$archive_root/release.json"
+    source_url="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("tarball_url", ""))' "$archive_root/release.json")"
+    [[ -n "$source_url" ]] || { echo 'Error: GitHub no publicó tarball_url para la release.' >&2; return 1; }
+    archive="$download_dir/snapassist-release.tar.gz"
+    curl --fail --location --retry 2 --silent --show-error "$source_url" -o "$archive"
+    mkdir -p "$archive_root/source"
+    tar -xzf "$archive" -C "$archive_root/source" --strip-components=1
+    [[ -f "$archive_root/source/install.sh" && -d "$archive_root/source/snapassist" ]] || { echo 'Error: la descarga no contiene un árbol SnapAssist válido.' >&2; return 1; }
+    echo "Release descargada en: $archive"
+    (cd "$archive_root/source" && bash install.sh --channel "$channel")
 }
 
 if [[ "${target}" == "status" ]]; then
     show_status
     exit 0
+fi
+if [[ "${target}" == "download-release" ]]; then
+    [[ $# -eq 2 ]] || usage
+    download_release "$2"
+    exit $?
+fi
+if [[ "${target}" == "menu" ]]; then
+    while true; do
+        printf '\nSnapAssist\n'
+        show_status
+        printf '\n1) Activar stable\n2) Activar test\n3) Instalar/actualizar desde carpeta local\n4) Descargar release desde GitHub\n5) Ejecutar diagnóstico\n6) Salir\n'
+        read -r -p 'Elige una opción: ' choice
+        case "${choice}" in
+            1) exec "$0" stable ;;
+            2) exec "$0" test ;;
+            3)
+                read -r -p 'Ruta de la carpeta SnapAssist: ' source_dir
+                [[ -f "${source_dir}/install.sh" ]] || { echo 'No encuentro install.sh en esa ruta.'; continue; }
+                read -r -p 'Canal (stable/test): ' channel
+                [[ "$channel" == stable || "$channel" == test ]] || { echo 'Canal no válido.'; continue; }
+                (cd -- "${source_dir}" && bash install.sh --channel "${channel}") || true
+                ;;
+            4)
+                read -r -p 'Canal de instalación (stable/test): ' channel
+                [[ "$channel" == stable || "$channel" == test ]] || { echo 'Canal no válido.'; continue; }
+                download_release "$channel" || true
+                ;;
+            5) "$(dirname -- "$0")/snapassist-doctor" || true ;;
+            6) exit 0 ;;
+            *) echo 'Opción no válida.' ;;
+        esac
+    done
 fi
 [[ "${target}" == "stable" || "${target}" == "test" ]] || usage
 
