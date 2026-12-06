@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass
 
 from snapassist.config import LayoutTemplate, ZoneTemplate
-from snapassist.core.native_state import NativeState
+from snapassist.core.native_state import NativeSnapGroup, NativeState
 from snapassist.runtime.contracts import (
     DesktopSnapshot,
     EventKind,
@@ -60,6 +60,7 @@ class NativeSnapCoordinator:
         self._state_before_flow = None
         self._flow_originals: dict[str, tuple[LogicalRect, bool]] = {}
         self._pending_restores: list[tuple[str, LogicalRect, bool]] = []
+        self._mru_windows: list[str] = []
         self._unsubscribe_events = runtime.events.subscribe(self.handle_event)
 
     @property
@@ -82,6 +83,7 @@ class NativeSnapCoordinator:
             self.cancel()
             return False
         snapshot = self._runtime.windows.get_snapshot()
+        self._remember_active_window(snapshot)
         active = _find_window(snapshot, snapshot.active_window)
         if active is None:
             self._runtime.presentation.notify(
@@ -147,6 +149,12 @@ class NativeSnapCoordinator:
             self._choose_first_zone(index)
 
     def handle_event(self, event: PlatformEvent) -> None:
+        if event.kind == EventKind.ACTIVE_WINDOW_CHANGED:
+            self._remember_active_window(self._runtime.windows.get_snapshot())
+            return
+        if event.kind == EventKind.WINDOW_SNAPPED and event.window:
+            self._start_side_snap_assist(event)
+            return
         if event.kind == EventKind.WINDOW_CLOSED and event.window:
             if (
                 self.active
@@ -171,6 +179,10 @@ class NativeSnapCoordinator:
             self.state.detach(event.window)
             return
         if event.kind == EventKind.WINDOW_RESIZED and event.window:
+            group = self.state.group_for_window(event.window)
+            if group and len(group.zones) >= 2:
+                if self._adjust_native_group_for_resize(event.window, group):
+                    return
             self.state.detach(event.window)
             return
         if event.kind == EventKind.RUNTIME_DISCONNECTED:
@@ -359,6 +371,7 @@ class NativeSnapCoordinator:
                     and window.handle not in self._rejected_windows
                 )
             ]
+            candidates = self._order_candidates_by_mru(candidates)
             if candidates:
                 break
             # Una zona estrecha sin candidatas no invalida zonas posteriores:
@@ -377,6 +390,79 @@ class NativeSnapCoordinator:
             )
         except Exception as error:
             self._rollback_flow(f"No se pudieron mostrar sugerencias: {error}")
+
+    def _remember_active_window(self, snapshot: DesktopSnapshot) -> None:
+        """Actualiza el orden MRU con datos emitidos por el compositor."""
+        active = snapshot.active_window
+        if not active:
+            return
+        if active in self._mru_windows:
+            self._mru_windows.remove(active)
+        self._mru_windows.insert(0, active)
+
+    def _order_candidates_by_mru(
+        self,
+        candidates: list[WindowSnapshot],
+    ) -> list[WindowSnapshot]:
+        positions = {handle: index for index, handle in enumerate(self._mru_windows)}
+        ordered = sorted(
+            enumerate(candidates),
+            key=lambda item: (positions.get(item[1].handle, len(positions)), item[0]),
+        )
+        return [candidate for _index, candidate in ordered]
+
+    def _start_side_snap_assist(self, event: PlatformEvent) -> None:
+        """Completa un snap lateral que Mutter ya realizó con Super+Flecha.
+
+        La extensión detecta el resultado geométrico. Así no registramos ni
+        competimos por los atajos globales que el escritorio ya posee.
+        """
+        if self.active:
+            return
+        side = (event.payload or {}).get("side")
+        if side not in {"left", "right"}:
+            return
+        snapshot = self._runtime.windows.get_snapshot()
+        active = _find_window(snapshot, event.window)
+        if (
+            active is None
+            or not active.eligible
+            or active.workspace != snapshot.active_workspace
+        ):
+            return
+        monitor = _find_monitor(snapshot, active.monitor)
+        if monitor is None:
+            return
+        work_area = monitor.work_area
+        split = work_area.width // 2
+        zones = [
+            LogicalRect(work_area.x, work_area.y, split, work_area.height),
+            LogicalRect(
+                work_area.x + split,
+                work_area.y,
+                work_area.width - split,
+                work_area.height,
+            ),
+        ]
+        snapped_zone = 0 if side == "left" else 1
+        self._flow_id += 1
+        self._phase = "suggestion"
+        self._snapshot = snapshot
+        self._active_window = active
+        self._layout = LayoutTemplate("Mitades", [
+            ZoneTemplate(0.0, 0.0, 0.5, 1.0),
+            ZoneTemplate(0.5, 0.0, 0.5, 1.0),
+        ])
+        self._zones = zones
+        self._remaining_zones = [1 - snapped_zone]
+        self._snapped = {snapped_zone: active.handle}
+        self._empty_zones = set()
+        self._rejected_windows = set()
+        self._monitor_handle = monitor.handle
+        self._state_before_flow = self.state.snapshot()
+        self._flow_originals = {}
+        self._remember_active_window(snapshot)
+        self._show_next_suggestion(snapshot)
 
     def _move(self, window: str, rect: LogicalRect) -> OperationResult:
         snapshot = self._runtime.windows.get_snapshot()
@@ -574,6 +660,82 @@ class NativeSnapCoordinator:
         x = min(max(x, bounds.x), bounds.x + bounds.width - width)
         y = min(max(y, bounds.y), bounds.y + bounds.height - height)
         return LogicalRect(x, y, width, height)
+
+    def _adjust_native_group_for_resize(
+        self,
+        window: str,
+        group: NativeSnapGroup,
+    ) -> bool:
+        snapshot = self._runtime.windows.get_snapshot()
+        resized_win = _find_window(snapshot, window)
+        if resized_win is None:
+            return False
+
+        zone_index = None
+        for z_idx, handle in group.zones.items():
+            if handle == window:
+                zone_index = z_idx
+                break
+        if zone_index is None:
+            return False
+
+        monitor = _find_monitor(snapshot, group.monitor)
+        if monitor is None or monitor.work_area.width <= 0 or monitor.work_area.height <= 0:
+            return False
+
+        from snapassist.config import Rect
+        from snapassist.layout.engine import LayoutEngine
+
+        work_area_rect = Rect(
+            monitor.work_area.x,
+            monitor.work_area.y,
+            monitor.work_area.width,
+            monitor.work_area.height,
+        )
+        new_rect = Rect(
+            resized_win.geometry.x,
+            resized_win.geometry.y,
+            resized_win.geometry.width,
+            resized_win.geometry.height,
+        )
+
+        engine = LayoutEngine(gap_px=0)
+        adjusted_rects = engine.adjust_layout_for_zone_resize(
+            work_area=work_area_rect,
+            template=group.layout,
+            resized_zone_index=zone_index,
+            new_rect=new_rect,
+        )
+
+        for z_idx, member_handle in group.zones.items():
+            if member_handle == window:
+                continue
+            if 0 <= z_idx < len(adjusted_rects):
+                target_rect = adjusted_rects[z_idx]
+                member_win = _find_window(snapshot, member_handle)
+                min_size = (
+                    member_win.minimum_size
+                    if member_win and member_win.minimum_size
+                    else (1, 1)
+                )
+                effective_rect = LayoutEngine.apply_minimum_size_constraints(
+                    rect=target_rect,
+                    min_size=min_size,
+                    bounds=work_area_rect,
+                )
+                logical = LogicalRect(
+                    effective_rect.x,
+                    effective_rect.y,
+                    effective_rect.w,
+                    effective_rect.h,
+                )
+                self._runtime.windows.move_resize(
+                    f"group-adjust:{group.group_id}:{uuid.uuid4()}",
+                    member_handle,
+                    logical,
+                )
+
+        return True
 
     def _reset(self) -> None:
         self._phase = "idle"

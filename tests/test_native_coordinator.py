@@ -288,12 +288,8 @@ def test_drag_and_resize_detach_without_moving_user_window():
     assert len(windows.moves) == move_count
     assert "window:1" not in coordinator.state.snapped_windows
 
-    coordinator.start()
-    coordinator.handle_ui_action(action(coordinator, "layout-selected", 0))
-    coordinator.handle_ui_action(action(coordinator, "layout-selected", 0, sequence=2))
-    coordinator.handle_ui_action(
-        action(coordinator, "suggestion-selected", "window:2", sequence=3)
-    )
+    # Lone snapped window (not in a multi-window group) detaches on resize
+    coordinator.state.commit_snap(coordinator._layouts[0], "monitor:left", {0: "window:1"})
     move_count = len(windows.moves)
     events.callback(
         PlatformEvent(
@@ -305,6 +301,45 @@ def test_drag_and_resize_detach_without_moving_user_window():
     )
     assert len(windows.moves) == move_count
     assert "window:1" not in coordinator.state.snapped_windows
+
+
+def test_native_group_resizes_remaining_windows_dynamically():
+    coordinator, windows, _presentation, events = make_coordinator()
+    coordinator.start()
+    coordinator.handle_ui_action(action(coordinator, "layout-selected", 0))
+    coordinator.handle_ui_action(action(coordinator, "layout-selected", 0, sequence=2))
+    coordinator.handle_ui_action(
+        action(coordinator, "suggestion-selected", "window:2", sequence=3)
+    )
+    import dataclasses
+    assert coordinator.state.group_for_window("window:1") is not None
+    # Monitor work area is (-1920, 24, 1920, 1056)
+    # Simulate window:1 resized to 66% width: 1267px
+    new_w1_geom = LogicalRect(-1920, 24, 1267, 1056)
+    new_windows = []
+    for w in windows.snapshot.windows:
+        if w.handle == "window:1":
+            new_windows.append(dataclasses.replace(w, geometry=new_w1_geom))
+        else:
+            new_windows.append(w)
+    windows.snapshot = dataclasses.replace(windows.snapshot, windows=tuple(new_windows))
+
+    events.callback(
+        PlatformEvent(
+            "session:1",
+            12,
+            EventKind.WINDOW_RESIZED,
+            window="window:1",
+        )
+    )
+    # window:2 should have received a move_resize to adapt to 34% (653px)
+    last_op, last_move_target, last_move_rect = windows.moves[-1]
+    assert last_move_target == "window:2"
+    assert last_move_rect.width == 653
+    assert last_move_rect.x == -653
+    assert coordinator.state.group_for_window("window:1") is not None
+    assert coordinator.state.group_for_window("window:2") is not None
+
 
 
 def test_minimum_hint_never_preempts_real_move_confirmation():
@@ -386,6 +421,40 @@ def test_suggestions_use_runtime_eligibility_not_unverified_minimum_hints():
         "window:2",
         "window:large",
     ]
+
+
+def test_suggestions_are_ordered_by_recent_focus():
+    snapshot = make_snapshot()
+    third = WindowSnapshot(
+        "window:3", "Terminal", "org.example.Terminal", "Terminal",
+        LogicalRect(300, 120, 700, 600), "monitor:right", "workspace:0",
+    )
+    snapshot = DesktopSnapshot(
+        snapshot.session_id, snapshot.sequence, snapshot.active_window,
+        snapshot.active_workspace, (*snapshot.windows, third), snapshot.monitors,
+    )
+    coordinator, windows, presentation, events = make_coordinator(snapshot)
+    windows.snapshot = __import__("dataclasses").replace(snapshot, active_window="window:3")
+    events.callback(PlatformEvent("session:1", 5, EventKind.ACTIVE_WINDOW_CHANGED))
+    windows.snapshot = snapshot
+    coordinator.start()
+    coordinator.handle_ui_action(action(coordinator, "layout-selected", 0))
+    coordinator.handle_ui_action(action(coordinator, "layout-selected", 0, sequence=2))
+    assert [candidate.handle for candidate in presentation.commands[-1][3]] == [
+        "window:3", "window:2",
+    ]
+
+
+def test_side_snap_event_opens_suggestions_for_the_opposite_half():
+    coordinator, _windows, presentation, events = make_coordinator()
+    events.callback(PlatformEvent(
+        "session:1", 5, EventKind.WINDOW_SNAPPED, "window:1", payload={"side": "left"},
+    ))
+    assert coordinator.active
+    command = presentation.commands[-1]
+    assert command[0] == "suggestions"
+    assert command[2] == LogicalRect(-960, 24, 960, 1056)
+    assert [candidate.handle for candidate in command[3]] == ["window:2"]
 
 
 def test_unverified_minimum_hint_does_not_skip_narrow_zone():
@@ -613,9 +682,12 @@ def run_all_tests():
         test_missing_active_window_and_invalid_work_area_are_safe,
         test_window_failure_is_reported_and_monitor_change_cancels,
         test_drag_and_resize_detach_without_moving_user_window,
+        test_native_group_resizes_remaining_windows_dynamically,
         test_minimum_hint_never_preempts_real_move_confirmation,
         test_cancel_result_reports_incompatible_zone_as_empty,
         test_suggestions_use_runtime_eligibility_not_unverified_minimum_hints,
+        test_suggestions_are_ordered_by_recent_focus,
+        test_side_snap_event_opens_suggestions_for_the_opposite_half,
         test_unverified_minimum_hint_does_not_skip_narrow_zone,
         test_ineligible_active_window_does_not_start_native_flow,
         test_maximized_window_is_unmaximized_and_restored,

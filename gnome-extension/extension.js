@@ -735,10 +735,11 @@ export default class SnapAssistTestExtension extends Extension {
                 (_display, window, operation) => {
                     const moving = operation === Meta.GrabOp.MOVING ||
                         operation === Meta.GrabOp.KEYBOARD_MOVING;
+                    const side = moving ? this._sideSnapForWindow(window) : null;
                     this._emitPlatformEvent(
-                        moving ? 'window-dragged' : 'window-resized',
+                        side ? 'window-snapped' : (moving ? 'window-dragged' : 'window-resized'),
                         window ? `mutter:${window.get_id()}` : null,
-                        {grabOperation: Number(operation)},
+                        {grabOperation: Number(operation), ...(side ? {side} : {})},
                     );
                 },
             ),
@@ -839,6 +840,24 @@ export default class SnapAssistTestExtension extends Extension {
             }),
         ];
         this._windowSignals.set(window, signals);
+    }
+
+    _sideSnapForWindow(window) {
+        if (!window || window.minimized || window.is_fullscreen?.())
+            return null;
+        const monitor = window.get_monitor();
+        const workArea = global.display.get_work_area_for_monitor(monitor);
+        const frame = window.get_frame_rect();
+        if (!workArea || !frame || workArea.width < 2 || frame.height !== workArea.height ||
+            frame.y !== workArea.y)
+            return null;
+        const leftWidth = Math.floor(workArea.width / 2);
+        const rightWidth = workArea.width - leftWidth;
+        if (frame.x === workArea.x && frame.width === leftWidth)
+            return 'left';
+        if (frame.x === workArea.x + leftWidth && frame.width === rightWidth)
+            return 'right';
+        return null;
     }
 
     _untrackWindow(window) {

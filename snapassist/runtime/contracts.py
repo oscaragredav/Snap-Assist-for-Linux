@@ -107,6 +107,7 @@ class EventKind(str, Enum):
     WINDOW_CHANGED = "window-changed"
     WINDOW_DRAGGED = "window-dragged"
     WINDOW_RESIZED = "window-resized"
+    WINDOW_SNAPPED = "window-snapped"
     MONITORS_CHANGED = "monitors-changed"
     WORKSPACE_CHANGED = "workspace-changed"
     OPERATION_COMPLETED = "operation-completed"
