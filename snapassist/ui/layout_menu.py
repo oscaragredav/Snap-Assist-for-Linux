@@ -53,6 +53,7 @@ class LayoutMenu:
         self._window.bind("<Up>", lambda _event: self._move(-1))
         self._window.bind("<Down>", lambda _event: self._move(1))
         self._window.bind("<Return>", lambda _event: self._confirm())
+        self._window.bind("<KP_Enter>", lambda _event: self._confirm())
         self._window.bind("<Escape>", lambda _event: self._back_or_cancel())
         self._window.bind("<Key>", self._handle_key)
         
@@ -306,10 +307,10 @@ class LayoutMenu:
 
     def _handle_key(self, event):
         """Selección directa: número de layout y después número de posición."""
-        char = (getattr(event, "char", "") or "")
-        if not char.isdigit() or char == "0":
+        digit = self._selection_digit(event)
+        if digit is None:
             return
-        index = int(char) - 1
+        index = digit - 1
         if self._stage == "layout":
             if index >= len(self._templates) or self._disabled_layouts[index]:
                 return
@@ -323,6 +324,31 @@ class LayoutMenu:
         if index < len(zones):
             self._active_zone_idx = index
             self._confirm()
+
+    @staticmethod
+    def _selection_digit(event):
+        """Devuelve 1–9 también para el keypad con NumLock desactivado.
+
+        Tk entrega ``KP_1`` con NumLock y ``KP_End`` cuando está desactivado;
+        depender exclusivamente de ``event.char`` deja el selector inutilizable
+        con varios teclados numéricos.
+        """
+        char = (getattr(event, "char", "") or "")
+        if char and char in "123456789":
+            return int(char)
+        keysym = (getattr(event, "keysym", "") or "")
+        keypad_digits = {
+            "KP_1": 1, "KP_End": 1,
+            "KP_2": 2, "KP_Down": 2,
+            "KP_3": 3, "KP_Next": 3,
+            "KP_4": 4, "KP_Left": 4,
+            "KP_5": 5, "KP_Begin": 5,
+            "KP_6": 6, "KP_Right": 6,
+            "KP_7": 7, "KP_Home": 7,
+            "KP_8": 8, "KP_Up": 8,
+            "KP_9": 9, "KP_Prior": 9,
+        }
+        return keypad_digits.get(keysym)
 
     def _back_or_cancel(self):
         self._cancel()

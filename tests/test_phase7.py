@@ -192,6 +192,24 @@ def test_layout_and_zone_can_be_selected_with_two_number_keys():
     assert not menu._visible
 
 
+def test_keypad_digits_select_layout_and_zone_with_numlock_disabled():
+    events = []
+    menu = LayoutMenu.__new__(LayoutMenu)
+    menu._visible = True
+    menu._templates = LAYOUT_TEMPLATES
+    menu._disabled_layouts = [False] * len(LAYOUT_TEMPLATES)
+    menu._active_layout_idx = 0
+    menu._active_zone_idx = 0
+    menu._stage = "layout"
+    menu._update_hover = lambda: None
+    menu.on_selection = lambda layout, zone: events.append((layout, zone))
+
+    menu._handle_key(SimpleNamespace(char="", keysym="KP_6"))
+    menu._handle_key(SimpleNamespace(char="", keysym="KP_Next"))
+
+    assert events == [(5, 2)]
+
+
 def test_zone_names_are_spatially_descriptive():
     three_columns = LAYOUT_TEMPLATES[5]
     assert [
@@ -209,6 +227,7 @@ def run_all_tests():
         test_cancel_preserves_windows_already_snapped,
         test_layout_confirmation_cannot_emit_followup_cancel,
         test_layout_and_zone_can_be_selected_with_two_number_keys,
+        test_keypad_digits_select_layout_and_zone_with_numlock_disabled,
         test_zone_names_are_spatially_descriptive,
     ]
     for test in tests:
