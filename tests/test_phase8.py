@@ -179,6 +179,119 @@ def test_csd_extents_are_compensated_for_every_declaring_client():
     ) == zone
 
 
+def test_group_resize_50_50_to_66_34_adjusts_remaining_window():
+    class ResizeWM(MockWM):
+        def __init__(self):
+            super().__init__()
+            self.moves = []
+            self.work_area = Rect(0, 0, 1000, 800)
+            self.geometries = {
+                1: WindowGeometry(Rect(0, 0, 500, 800)),
+                2: WindowGeometry(Rect(500, 0, 500, 800)),
+            }
+
+        def get_work_area(self, _monitor_idx):
+            return self.work_area
+
+        def get_window_geometry(self, wid):
+            return self.geometries.get(wid, WindowGeometry(Rect(0, 0, 100, 100)))
+
+        def move_resize_window(self, wid, rect):
+            self.moves.append((wid, rect))
+            self.geometries[wid] = WindowGeometry(rect)
+            return True
+
+    state = State()
+    wm = ResizeWM()
+    manager = GroupManager(state, wm)
+    group = manager.create_group({0: 1, 1: 2}, LAYOUT_TEMPLATES[0], 0)
+
+    # Window 1 is resized to 66% width: 660px
+    new_rect_w1 = Rect(0, 0, 660, 800)
+    success = manager.adjust_group_for_window_resize(1, new_rect_w1)
+    assert success is True
+    assert wm.moves[-1] == (2, Rect(660, 0, 340, 800))
+    assert manager.get_group_for_window(1) is group
+    assert manager.get_group_for_window(2) is group
+
+
+def test_group_resize_with_minimum_size_constraint_stays_grouped_and_clamps():
+    class MinSizeWM(MockWM):
+        def __init__(self):
+            super().__init__()
+            self.moves = []
+            self.work_area = Rect(0, 0, 1000, 800)
+            self.geometries = {
+                1: WindowGeometry(Rect(0, 0, 500, 800)),
+                2: WindowGeometry(Rect(500, 0, 500, 800)),
+            }
+
+        def get_work_area(self, _monitor_idx):
+            return self.work_area
+
+        def get_window_geometry(self, wid):
+            return self.geometries.get(wid, WindowGeometry(Rect(0, 0, 100, 100)))
+
+        def get_window_min_size(self, wid):
+            if wid == 2:
+                # Window 2 requires minimum 400px width
+                return (400, 600)
+            return (1, 1)
+
+        def move_resize_window(self, wid, rect):
+            self.moves.append((wid, rect))
+            self.geometries[wid] = WindowGeometry(rect)
+            return True
+
+    state = State()
+    wm = MinSizeWM()
+    manager = GroupManager(state, wm)
+    group = manager.create_group({0: 1, 1: 2}, LAYOUT_TEMPLATES[0], 0)
+
+    # Window 1 is resized to 80% width (800px), leaving only 200px for Window 2.
+    # Window 2 min_size is 400px, so it shrinks to 400px and clamps within work_area (x=600).
+    new_rect_w1 = Rect(0, 0, 800, 800)
+    success = manager.adjust_group_for_window_resize(1, new_rect_w1)
+    assert success is True
+    assert wm.moves[-1] == (2, Rect(600, 0, 400, 800))
+    # Window 2 remains in the group
+    assert manager.get_group_for_window(2) is group
+    assert manager.get_group_for_window(1) is group
+
+
+def test_group_resize_three_column_and_stacked_layouts():
+    class MultiWM(MockWM):
+        def __init__(self):
+            super().__init__()
+            self.moves = []
+            self.work_area = Rect(0, 0, 1200, 900)
+            self.geometries = {}
+
+        def get_work_area(self, _monitor_idx):
+            return self.work_area
+
+        def get_window_geometry(self, wid):
+            return self.geometries.get(wid, WindowGeometry(Rect(0, 0, 100, 100)))
+
+        def move_resize_window(self, wid, rect):
+            self.moves.append((wid, rect))
+            self.geometries[wid] = WindowGeometry(rect)
+            return True
+
+    state = State()
+    wm = MultiWM()
+    manager = GroupManager(state, wm)
+    # Layout 4: 1/2 : 1/4 : 1/4 (zone 0: Left 50%, zone 1: Right Top 25%, zone 2: Right Bottom 25%)
+    group = manager.create_group({0: 1, 1: 2, 2: 3}, LAYOUT_TEMPLATES[4], 0)
+
+    # Window 1 (Left) resized to 800px (2/3 of 1200px)
+    new_rect_w1 = Rect(0, 0, 800, 900)
+    assert manager.adjust_group_for_window_resize(1, new_rect_w1) is True
+    # Windows 2 and 3 should move to x=800 with width=400
+    assert (2, Rect(800, 0, 400, 450)) in wm.moves
+    assert (3, Rect(800, 450, 400, 450)) in wm.moves
+
+
 def run_all_tests():
     tests = [
         test_exclusive_membership_dissolves_previous_singleton,
@@ -186,6 +299,9 @@ def run_all_tests():
         test_validate_removes_invalid_references_and_dissolves_when_needed,
         test_group_focus_leaves_primary_zone_active,
         test_spotify_like_minimum_size_is_centered_but_stays_groupable,
+        test_group_resize_50_50_to_66_34_adjusts_remaining_window,
+        test_group_resize_with_minimum_size_constraint_stays_grouped_and_clamps,
+        test_group_resize_three_column_and_stacked_layouts,
         test_phase8_hotkeys_are_parseable,
         test_negative_x11_coordinates_are_encoded_as_card32,
         test_snap_hints_disable_size_quantization_but_keep_minimum,

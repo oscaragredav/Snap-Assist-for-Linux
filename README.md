@@ -122,11 +122,11 @@ ya hayas colocado conservarán su posición.
 | `Super+/` | Mostrar ayuda y comprobar si SnapAssist está activo |
 | `Esc` | Volver atrás o cerrar el selector |
 
-## Desacoplar una ventana
+## Redimensión y desacople en grupos de ventanas (Snap Groups)
 
-Arrastra una ventana acoplada varios píxeles para recuperar el tamaño y la
-posición que tenía antes. Si la redimensionas manualmente, dejará de pertenecer
-al grupo y conservará el nuevo tamaño.
+- **Reajuste dinámico de grupo:** Al tener un grupo de ventanas acopladas (por ejemplo, dos ventanas al 50%:50%) y redimensionar una de ellas (arrastrando su borde a 66%), las ventanas restantes del grupo se acomodan automáticamente (por ejemplo, al 34%) para llenar de forma continua el espacio de trabajo.
+- **Tolerancia a tamaños mínimos:** Si una aplicación impone un tamaño mínimo y no puede reducirse tanto como exige la nueva partición, se reduce lo máximo posible manteniéndose dentro del grupo. Al traer esa ventana al primer plano (haciendo clic o enfocándola), se visualiza ocupando todo el espacio requerido sin romper la pertenencia al grupo.
+- **Desacoplar por arrastre:** Arrastrar una ventana desde su barra de título fuera de su zona asignada la desacopla del grupo y recupera el tamaño y la posición flotante que tenía antes.
 
 ## Solución de problemas
 

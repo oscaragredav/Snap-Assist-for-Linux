@@ -7,6 +7,11 @@ All notable changes to SnapAssist are documented here. This project follows
 
 ### Added
 
+- Dynamic Snap Group seam resizing: resizing a member window automatically
+  readjusts adjacent and remaining group windows to adapt to the new partition.
+- Minimum size tolerance in groups: windows that cannot shrink below their
+  minimum size stay in the group and occupy their required space when brought
+  to the foreground.
 - Isolated stable/test channels with transactional switching and manifests.
 - GNOME Shell 46 integration for X11, Wayland and XWayland through a versioned
   D-Bus protocol.

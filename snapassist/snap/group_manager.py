@@ -6,17 +6,77 @@ from uuid import uuid4
 
 from snapassist.config import LayoutTemplate, Rect, SnapGroup, ZoneRef
 from snapassist.core.state import State
+from snapassist.layout.engine import LayoutEngine
 from snapassist.wm.backend import WindowManager
 
 logger = logging.getLogger(__name__)
 
 
 class GroupManager:
-    """Crea, valida, enfoca y disuelve grupos de ventanas acopladas."""
+    """Crea, valida, enfoca, reajusta y disuelve grupos de ventanas acopladas."""
 
     def __init__(self, state: State, wm: WindowManager) -> None:
         self._state = state
         self._wm = wm
+        self._layout_engine = LayoutEngine(gap_px=0)
+
+    def adjust_group_for_window_resize(
+        self,
+        wid: int,
+        new_rect: Optional[Rect] = None,
+    ) -> bool:
+        """Reajusta las ventanas restantes del grupo tras la modificación de tamaño de una de ellas.
+
+        Si una ventana no puede reducir su tamaño debido a su tamaño mínimo, se reduce
+        lo más posible manteniéndose dentro del área de trabajo y conservando su pertenencia al grupo.
+        """
+        group = self.get_group_for_window(wid)
+        if not group or len(group.zones) < 2:
+            return False
+
+        zone_index = None
+        for z_idx, member_wid in group.zones.items():
+            if member_wid == wid:
+                zone_index = z_idx
+                break
+        if zone_index is None:
+            return False
+
+        work_area = self._wm.get_work_area(group.monitor_index)
+        if work_area.w <= 0 or work_area.h <= 0:
+            return False
+
+        if new_rect is None:
+            new_rect = self._wm.get_window_geometry(wid).rect
+
+        adjusted_rects = self._layout_engine.adjust_layout_for_zone_resize(
+            work_area=work_area,
+            template=group.template,
+            resized_zone_index=zone_index,
+            new_rect=new_rect,
+        )
+
+        min_size_reader = getattr(self._wm, "get_window_min_size", None)
+        for z_idx, member_wid in group.zones.items():
+            if member_wid == wid:
+                continue
+            if 0 <= z_idx < len(adjusted_rects):
+                target_rect = adjusted_rects[z_idx]
+                min_size = min_size_reader(member_wid) if min_size_reader else (1, 1)
+                effective_rect = LayoutEngine.apply_minimum_size_constraints(
+                    rect=target_rect,
+                    min_size=min_size,
+                    bounds=work_area,
+                )
+                self._wm.move_resize_window(member_wid, effective_rect)
+
+        logger.info(
+            "Grupo %s reajustado tras redimensión de 0x%x",
+            group.group_id,
+            wid,
+        )
+        return True
+
 
     def create_group(
         self,

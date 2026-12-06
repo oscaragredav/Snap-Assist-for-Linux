@@ -390,9 +390,15 @@ class SnapFlow:
             self._state.unmark_snapped(wid)
 
     def on_window_resized(self, wid: int) -> None:
-        """Desacopla tras un resize externo sin restaurar la geometría."""
+        """Ajusta las ventanas restantes del grupo o desacopla tras un resize externo."""
         if not self._state.is_snapped(wid):
             return
+        if self._group_manager:
+            group = self._group_manager.get_group_for_window(wid)
+            if group and len(group.zones) >= 2:
+                logger.info("Ajustando grupo %s por redimensión de 0x%x", group.group_id, wid)
+                if self._group_manager.adjust_group_for_window_resize(wid):
+                    return
         logger.info("Desacoplando 0x%x por resize externo", wid)
         release = getattr(self._wm, "release_window_from_snap", None)
         if release:
