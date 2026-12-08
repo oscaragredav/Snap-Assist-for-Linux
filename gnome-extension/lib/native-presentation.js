@@ -189,6 +189,11 @@ export class NativePresentation {
                 this._send('cancel', null);
                 return Clutter.EVENT_STOP;
             }
+            // El foco puede quedarse en el backdrop o en un botón. Capturar
+            // aquí garantiza que teclado numérico y flechas se procesen aun
+            // cuando el actor raíz no reciba el evento de burbujeo.
+            if (event.type() === Clutter.EventType.KEY_PRESS && this._actor)
+                return this._onKey(event);
             return Clutter.EVENT_PROPAGATE;
         });
         this._backdrop.add_child(this._actor);

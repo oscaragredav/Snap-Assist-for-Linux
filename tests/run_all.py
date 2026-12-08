@@ -34,7 +34,7 @@ TESTS = [
 
 
 def main() -> None:
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", SNAPASSIST_INSIDE_RUN_ALL="1")
     for test in TESTS:
         print(f"\n== {test} ==")
         subprocess.run([sys.executable, str(ROOT / test)], check=True, env=env)

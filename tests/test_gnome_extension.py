@@ -266,6 +266,8 @@ def test_preferences_are_visual_and_creation_is_null_safe():
         assert keypad_key in presentation
     assert "_sideSnapForWindow" in extension
     assert "window-snapped" in extension
+    assert "Main.layoutManager.getWorkAreaForMonitor(monitor)" in extension
+    assert "captured-event" in presentation
     assert "ensureVisibleInScrollView" in presentation
 
 

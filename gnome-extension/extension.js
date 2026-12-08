@@ -273,6 +273,14 @@ class SpikeService {
         }
     }
 
+    isMovingWindow(window) {
+        for (const request of this._pendingMoveResizes.values()) {
+            if (request.window === window)
+                return true;
+        }
+        return false;
+    }
+
     _execute(operationId, fingerprintParts, callback) {
         const storedResult = this._operations.execute(
             operationId,
@@ -735,11 +743,10 @@ export default class SnapAssistTestExtension extends Extension {
                 (_display, window, operation) => {
                     const moving = operation === Meta.GrabOp.MOVING ||
                         operation === Meta.GrabOp.KEYBOARD_MOVING;
-                    const side = moving ? this._sideSnapForWindow(window) : null;
                     this._emitPlatformEvent(
-                        side ? 'window-snapped' : (moving ? 'window-dragged' : 'window-resized'),
+                        moving ? 'window-dragged' : 'window-resized',
                         window ? `mutter:${window.get_id()}` : null,
-                        {grabOperation: Number(operation), ...(side ? {side} : {})},
+                        {grabOperation: Number(operation)},
                     );
                 },
             ),
@@ -828,10 +835,27 @@ export default class SnapAssistTestExtension extends Extension {
         if (!window || this._windowSignals.has(window))
             return;
         const handle = `mutter:${window.get_id()}`;
+        const tracked = {signals: [], side: null, source: 0};
         const changed = () => this._emitPlatformEvent('window-changed', handle);
+        const geometryChanged = () => {
+            changed();
+            if (tracked.source)
+                return;
+            const programmatic = this._dbusService?.isMovingWindow(window);
+            tracked.source = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                tracked.source = 0;
+                const side = this._sideSnapForWindow(window);
+                const previous = tracked.side;
+                tracked.side = side;
+                if (side && side !== previous && !programmatic &&
+                    global.display.focus_window === window)
+                    this._emitPlatformEvent('window-snapped', handle, {side});
+                return GLib.SOURCE_REMOVE;
+            });
+        };
         const signals = [
-            window.connect('position-changed', changed),
-            window.connect('size-changed', changed),
+            window.connect('position-changed', geometryChanged),
+            window.connect('size-changed', geometryChanged),
             window.connect('notify::minimized', changed),
             window.connect('workspace-changed', changed),
             window.connect('unmanaged', () => {
@@ -839,14 +863,18 @@ export default class SnapAssistTestExtension extends Extension {
                 this._emitPlatformEvent('window-closed', handle);
             }),
         ];
-        this._windowSignals.set(window, signals);
+        tracked.signals = signals;
+        tracked.side = this._sideSnapForWindow(window);
+        this._windowSignals.set(window, tracked);
     }
 
     _sideSnapForWindow(window) {
         if (!window || window.minimized || window.is_fullscreen?.())
             return null;
         const monitor = window.get_monitor();
-        const workArea = global.display.get_work_area_for_monitor(monitor);
+        if (monitor < 0 || monitor >= Main.layoutManager.monitors.length)
+            return null;
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor);
         const frame = window.get_frame_rect();
         if (!workArea || !frame || workArea.width < 2 || frame.height !== workArea.height ||
             frame.y !== workArea.y)
@@ -861,10 +889,12 @@ export default class SnapAssistTestExtension extends Extension {
     }
 
     _untrackWindow(window) {
-        const signals = this._windowSignals?.get(window);
-        if (!signals)
+        const tracked = this._windowSignals?.get(window);
+        if (!tracked)
             return;
-        for (const signalId of signals) {
+        if (tracked.source)
+            GLib.Source.remove(tracked.source);
+        for (const signalId of tracked.signals) {
             try {
                 window.disconnect(signalId);
             } catch (_error) {
