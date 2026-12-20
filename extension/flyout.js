@@ -14,8 +14,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Acrylic} from './acrylic.js';
 import {styleVariant, vbox} from './compat.js';
-import * as G from './geometry.js';
 import {LayoutPicker} from './layoutPicker.js';
+import {effectiveLayouts} from './layouts.js';
 import {isSnappable} from './snapper.js';
 
 const OPEN_MS = 160;
@@ -66,7 +66,7 @@ export class LayoutFlyout {
         const s = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const monitor = win.get_monitor();
         const wa = this._ext.snapper.workArea(monitor, win);
-        const layouts = G.layoutsFor(wa);
+        const layouts = effectiveLayouts(wa, this._ext.settings);
 
         const overlay = new St.Widget({
             reactive: true,
@@ -83,7 +83,7 @@ export class LayoutFlyout {
         const picker = new LayoutPicker({
             layouts,
             aspect: wa.width / wa.height,
-            columns: layouts.length > 4 ? 3 : 2,
+            columns: layouts.length > 9 ? 4 : layouts.length > 4 ? 3 : 2,
             reactive: true,
         });
         const hint = new St.Label({style_class: 'snapassist-flyout-title', x_align: Clutter.ActorAlign.CENTER});
@@ -153,7 +153,7 @@ export class LayoutFlyout {
         ui.mode = mode;
         ui.active = layoutIndex;
         ui.picker.setNumbering(mode, layoutIndex);
-        const count = mode === 'layouts' ? ui.layouts.length : ui.layouts[layoutIndex].zones.length;
+        const count = Math.min(9, mode === 'layouts' ? ui.layouts.length : ui.layouts[layoutIndex].zones.length);
         ui.hint.text = mode === 'layouts'
             ? `Press 1–${count} to pick a layout`
             : `Press 1–${count} to snap · Backspace to go back`;

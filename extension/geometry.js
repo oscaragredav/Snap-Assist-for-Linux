@@ -217,12 +217,26 @@ export function freeZonesAfter(z, others) {
     const largest = pieces => pieces.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 1);
 
     if (atT && atB && !(atL && atR)) {
-        const space = atL ? {x: z.x + z.w, y: 0, w: 1 - z.x - z.w, h: 1} : {x: 0, y: 0, w: z.x, h: 1};
-        return largest(subtractZones(space, others));
+        // Full-height column: the space on each side that has some (an edge
+        // column has one side, a middle column two: left first).
+        const sides = [];
+        if (z.x > EPS)
+            sides.push({x: 0, y: 0, w: z.x, h: 1});
+        if (z.x + z.w < 1 - EPS)
+            sides.push({x: z.x + z.w, y: 0, w: 1 - z.x - z.w, h: 1});
+        if (sides.length === 1)
+            return largest(subtractZones(sides[0], others));
+        return sides.flatMap(side => largest(subtractZones(side, others)));
     }
     if (atL && atR && !(atT && atB)) {
-        const space = atT ? {x: 0, y: z.y + z.h, w: 1, h: 1 - z.y - z.h} : {x: 0, y: 0, w: 1, h: z.y};
-        return largest(subtractZones(space, others));
+        const sides = [];
+        if (z.y > EPS)
+            sides.push({x: 0, y: 0, w: 1, h: z.y});
+        if (z.y + z.h < 1 - EPS)
+            sides.push({x: 0, y: z.y + z.h, w: 1, h: 1 - z.y - z.h});
+        if (sides.length === 1)
+            return largest(subtractZones(sides[0], others));
+        return sides.flatMap(side => largest(subtractZones(side, others)));
     }
     if ((atL || atR) && (atT || atB)) {
         const sx = atL ? z.x + z.w : z.x, sy = atT ? z.y + z.h : z.y;
@@ -246,7 +260,10 @@ export function freeZonesAfter(z, others) {
         }
         return free.map(k => cells[k]);
     }
-    return [];
+    // Any other shape (a custom layout's inner zone): whatever is still free,
+    // biggest pieces first.
+    return subtractZones({x: 0, y: 0, w: 1, h: 1}, all)
+        .sort((a, b) => b.w * b.h - a.w * a.h);
 }
 
 /** True when the monitor is taller than it is wide. */
@@ -289,6 +306,12 @@ const ROWS_HALF_QUARTERS = L('rows-half-and-quarters', [
 const ROWS_WIDE_CENTER = L('rows-wide-center', [{x: 0, y: 0, w: 1, h: 1 / 4}, {x: 0, y: 1 / 4, w: 1, h: 1 / 2}, {x: 0, y: 3 / 4, w: 1, h: 1 / 4}]);
 
 export const LARGE_SCREEN = 1850;
+
+/** Every built-in template (landscape and portrait), for settings UIs. */
+export const ALL_LAYOUTS = Object.freeze([
+    HALVES, TWO_THIRDS, THIRDS, HALF_QUARTERS, QUARTERS, WIDE_CENTER,
+    ROWS_HALVES, ROWS_TWO_THIRDS, ROWS_THIRDS, ROWS_HALF_QUARTERS, ROWS_WIDE_CENTER,
+]);
 
 /** Layout templates for a work area (logical pixels). */
 export function layoutsFor(workArea) {

@@ -76,6 +76,15 @@ check('after top-left with right half taken: bottom-left', round(G.freeZonesAfte
 check('after top half: bottom half', round(G.freeZonesAfter(Z.top, [])), [Z.bottom]);
 check('coverage', G.coverage(Z.right, [Z['top-right']]), 0.5);
 check('subtract', round(G.subtractZones({x: 0.5, y: 0, w: 0.5, h: 1}, [Z['top-right']])), [Z['bottom-right']]);
+check('middle column: both sides', round(G.freeZonesAfter({x: 0.25, y: 0, w: 0.5, h: 1}, [])),
+    [{x: 0, y: 0, w: 0.25, h: 1}, {x: 0.75, y: 0, w: 0.25, h: 1}]);
+check('middle column, left taken: right only', round(G.freeZonesAfter({x: 0.25, y: 0, w: 0.5, h: 1}, [{x: 0, y: 0, w: 0.25, h: 1}])),
+    [{x: 0.75, y: 0, w: 0.25, h: 1}]);
+check('middle row: above and below', round(G.freeZonesAfter({x: 0, y: 0.25, w: 1, h: 0.5}, [])),
+    [{x: 0, y: 0, w: 1, h: 0.25}, {x: 0, y: 0.75, w: 1, h: 0.25}]);
+check('inner custom zone: the rest', G.freeZonesAfter({x: 0.2, y: 0.2, w: 0.6, h: 0.6}, []).length > 0, true);
+check('all layouts exported', G.ALL_LAYOUTS.length, 11);
+check('layout zones tile the area', G.ALL_LAYOUTS.every(l => Math.abs(l.zones.reduce((s, z) => s + z.w * z.h, 0) - 1) < 1e-9), true);
 
 print(`${passes} passed, ${failures} failed`);
 if (failures)
