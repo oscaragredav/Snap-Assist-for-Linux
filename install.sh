@@ -50,6 +50,7 @@ CONFLICTS=(
     tiling-assistant@ubuntu.com
     tiling-assistant@leleat-on-github
     tilingshell@ferrarodomenico.com
+    window-snapping@jire.github.io
     pop-shell@system76.com
     forge@jmmaranan.com
     wintile@nowsci.com
