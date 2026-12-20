@@ -27,6 +27,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Motion, MorphManager} from './animation.js';
 import {DragController} from './dragSnap.js';
 import {LayoutFlyout} from './flyout.js';
+import {migrateLegacySettings} from './migrate.js';
 import {KeyboardController} from './keyboard.js';
 import {ResizeController} from './resize.js';
 import {SnapAssist} from './snapAssist.js';
@@ -37,6 +38,7 @@ const MUTTER_SCHEMA = 'org.gnome.mutter';
 export default class SnapAssistExtension extends Extension {
     enable() {
         this.settings = this.getSettings();
+        migrateLegacySettings(this.settings);
         this._debug = this.settings.get_boolean('debug');
         this.motion = new Motion();
         this.motion.mode = this.settings.get_string('animations');

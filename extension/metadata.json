@@ -1,5 +1,6 @@
 {
   "uuid": "snapassist@oscaragredav",
+  "version-name": "2.0.0",
   "name": "SnapAssist",
   "description": "Windows 11 snap layouts, Snap Assist and window snapping for GNOME.\n\n• Drag a window to any edge or corner to snap it, with a live preview\n• Drag it to the top for the snap layouts bar, including your own layouts\n• Snap Assist fills the remaining space with your other windows\n• Win+Arrow-style Super+Arrow keys, reliable with terminals\n• Super+Alt+Tab brings a whole snap group to the front\n\nBased on Window Snapping by Jire.",
   "url": "https://github.com/oscaragredav/Snap-Assist-for-Linux",
