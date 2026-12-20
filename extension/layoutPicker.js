@@ -132,7 +132,7 @@ export const LayoutPicker = GObject.registerClass({
     },
 }, class LayoutPicker extends St.Widget {
     /**
-     * layouts: from geometry.layoutsFor(); aspect: work area width/height;
+     * layouts: from layouts.effectiveLayouts(); aspect: work area width/height;
      * columns: thumbnails per row; reactive: hover/click with the pointer.
      */
     _init({layouts, aspect, columns = layouts.length, reactive = false}) {

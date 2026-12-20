@@ -1,5 +1,7 @@
 import {
     defaultDocument,
+    effectiveLayouts,
+    parseCustomLayouts,
     duplicateLayout,
     inferPreset,
     layoutZones,
@@ -15,10 +17,10 @@ import {
 } from '../extension/layouts.js';
 
 const document = defaultDocument();
-duplicateLayout(document, 'builtin:half-half', 'custom:copy', 'Copia');
+duplicateLayout(document, 'builtin:halves', 'custom:copy', 'Copia');
 if (document.custom_layouts[0].zones.length !== 2)
     throw new Error('duplicate failed');
-if (layoutZones(document, 'builtin:main-left').length !== 3)
+if (layoutZones(document, 'builtin:half-and-quarters').length !== 3)
     throw new Error('builtin geometry does not match runtime layout');
 if (nextCustomId(document, 'Cópia Fácil') !== 'custom:copia-facil')
     throw new Error('automatic custom id failed');
@@ -72,12 +74,51 @@ if (JSON.stringify(transactional) !== beforeInvalidMutation)
 
 const beforeInvalidDuplicate = JSON.stringify(transactional);
 try {
-    duplicateLayout(transactional, 'builtin:half-half', 'INVALID', 'Copia inválida');
+    duplicateLayout(transactional, 'builtin:halves', 'INVALID', 'Copia inválida');
     throw new Error('invalid duplicate accepted');
 } catch (error) {
     if (!error.message.includes('inválido')) throw error;
 }
 if (JSON.stringify(transactional) !== beforeInvalidDuplicate)
     throw new Error('invalid duplicate changed the original document');
+
+// -- effectiveLayouts ---------------------------------------------------------
+const fake = (values = {}) => ({
+    get_string: k => values[k] ?? '[]',
+    get_strv: k => values[k] ?? [],
+});
+const wide = {x: 0, y: 0, width: 1920, height: 1080};
+const ids = list => list.map(l => l.id);
+const base = effectiveLayouts(wide, fake());
+if (base.length !== 6 || base[0].id !== 'builtin:halves')
+    throw new Error('default effective layouts');
+const custom = JSON.stringify([
+    {id: 'custom:ide', name: 'IDE', zones: [{x: 0, y: 0, w: 0.7, h: 1}, {x: 0.7, y: 0, w: 0.3, h: 1}]},
+    {id: 'custom:bad', name: 'Bad', zones: [{x: 0, y: 0, w: 0.5, h: 1}]},
+    {id: 'nope', name: 'Bad id', zones: [{x: 0, y: 0, w: 1, h: 1}]},
+    {id: 'custom:noname', name: ' ', zones: [{x: 0, y: 0, w: 1, h: 1}]},
+]);
+const withCustom = effectiveLayouts(wide, fake({'custom-layouts': custom}));
+if (withCustom.length !== 7 || withCustom[6].id !== 'custom:ide')
+    throw new Error('custom layout appended / invalid dropped');
+const ordered = effectiveLayouts(wide, fake({
+    'custom-layouts': custom,
+    'layout-order': ['custom:ide', 'builtin:quarters'],
+    'disabled-layouts': ['builtin:halves', 'builtin:half-half'],
+}));
+if (ids(ordered).slice(0, 2).join() !== 'custom:ide,builtin:quarters' || ids(ordered).includes('builtin:halves'))
+    throw new Error(`order/disabled: ${ids(ordered)}`);
+const allOff = effectiveLayouts(wide, fake({'disabled-layouts': base.map(l => l.id)}));
+if (allOff.length !== base.length)
+    throw new Error('never empty');
+const legacy = effectiveLayouts(wide, fake({'layout-order': ['builtin:grid-2x2']}));
+if (legacy[0].id !== 'builtin:quarters')
+    throw new Error('legacy ids mapped');
+if (parseCustomLayouts('not json').length || parseCustomLayouts('{}').length)
+    throw new Error('garbage JSON must give []');
+if (effectiveLayouts({x: 0, y: 0, width: 1080, height: 1920}, fake())[0].id !== 'builtin:rows-halves')
+    throw new Error('portrait built-ins');
+if (effectiveLayouts(wide, {get_string() { throw new Error('x'); }, get_strv() { throw new Error('x'); }}).length !== 6)
+    throw new Error('settings errors tolerated');
 
 print('GNOME settings document tests passed');

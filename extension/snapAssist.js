@@ -31,18 +31,33 @@ import {insetRect} from './preview.js';
 import {isSnappable} from './snapper.js';
 
 const FADE_MS = 160;
-const NEXT_ZONE_DELAY_MS = 140;
+const NEXT_ZONE_DELAY_MS = 50;
+// Zones smaller than this (logical px) can't hold a readable card: skipped.
+const MIN_ZONE_WIDTH = 220;
+const MIN_ZONE_HEIGHT = 150;
 const CARD_GAP = 16;
 const PANEL_PADDING = 24;
 const HEADER_HEIGHT = 34;
 const MAX_CARD_WIDTH = 360;
-const MIN_CARD_WIDTH = 120;
+const MIN_CARD_WIDTH = 150;
+const CARD_RATIO = 0.66; // thumbnail height / width
 
 function scale() {
     return St.ThemeContext.get_for_stage(global.stage).scale_factor;
 }
 
 // -- Thumbnails ---------------------------------------------------------------
+
+/** "App — window title", without repeating the app name inside the title. */
+export function cardTitle(win, app) {
+    const appName = (app?.get_name() ?? win.get_wm_class?.() ?? '').trim();
+    const title = (win.get_title() ?? '').replace(/\s+/g, ' ').trim();
+    if (!title)
+        return appName;
+    if (!appName || title.toLowerCase().includes(appName.toLowerCase()))
+        return title;
+    return `${appName} — ${title}`;
+}
 
 const WindowCard = GObject.registerClass({
     GTypeName: typeName('WindowCard'),
@@ -72,7 +87,7 @@ const WindowCard = GObject.registerClass({
         header.add_child(icon);
         const title = new St.Label({
             style_class: 'snapassist-card-title',
-            text: win.get_title() || app?.get_name() || '',
+            text: cardTitle(win, app),
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -195,7 +210,8 @@ class AssistPanel {
 
         this._cardLayer = new St.Widget({x: rect.x, y: rect.y, width: rect.width, height: rect.height});
         this._overlay.add_child(this._cardLayer);
-        this._layoutCards(candidates, rect.width, rect.height);
+        this._windows = [...candidates];
+        this._layoutCards(this._windows, rect.width, rect.height);
 
         this._grab = Main.pushModal(this._overlay, {actionMode: Shell.ActionMode.POPUP});
         // GNOME ≤ 50 report whether the keyboard grab succeeded; 51 dropped it.
@@ -278,27 +294,50 @@ class AssistPanel {
         this._applyStyle();
     }
 
-    /** Lay the cards out in centred rows, as large as fits. */
-    _layoutCards(windows, width, height) {
-        const s = scale();
-        const pad = PANEL_PADDING * s, gap = CARD_GAP * s, header = HEADER_HEIGHT * s;
-        const availW = width - 2 * pad, availH = height - 2 * pad;
-        const n = windows.length;
-        const ratio = 0.66; // thumbnail height / width
-
+    /**
+     * Best grid for n cards in the area: the biggest cards win; with equal
+     * sizes (capped at MAX_CARD_WIDTH), fewer rows.
+     */
+    _plan(n, availW, availH, s) {
+        const gap = CARD_GAP * s, header = HEADER_HEIGHT * s;
         let best = null;
         for (let cols = 1; cols <= n; cols++) {
             const rows = Math.ceil(n / cols);
             let w = Math.min((availW - (cols - 1) * gap) / cols, MAX_CARD_WIDTH * s);
-            const hFor = cw => rows * (header + cw * ratio) + (rows - 1) * gap;
+            const hFor = cw => rows * (header + cw * CARD_RATIO) + (rows - 1) * gap;
             if (hFor(w) > availH)
-                w = Math.max(((availH - (rows - 1) * gap) / rows - header) / ratio, 0);
-            // Biggest cards win; with equal sizes (capped), fewer rows.
+                w = Math.max(((availH - (rows - 1) * gap) / rows - header) / CARD_RATIO, 0);
             if (!best || w > best.w + 0.5 || (Math.abs(w - best.w) <= 0.5 && rows < best.rows))
                 best = {cols, rows, w};
         }
-        const w = Math.max(Math.round(best.w), MIN_CARD_WIDTH * s);
-        const thumbH = Math.round(w * ratio);
+        return best;
+    }
+
+    /**
+     * Lay the cards out in centred rows, as large as fits. Windows that
+     * wouldn't fit at a readable size are left out (the least recently used
+     * ones, as `windows` is in MRU order).
+     */
+    _layoutCards(windows, width, height) {
+        this._size = [width, height];
+        const s = scale();
+        const pad = Math.min(PANEL_PADDING * s, Math.min(width, height) * 0.06);
+        const gap = CARD_GAP * s, header = HEADER_HEIGHT * s;
+        const availW = width - 2 * pad, availH = height - 2 * pad;
+
+        let n = windows.length, best = null;
+        for (; n > 1; n--) {
+            best = this._plan(n, availW, availH, s);
+            if (best.w >= MIN_CARD_WIDTH * s)
+                break;
+        }
+        best = this._plan(Math.max(n, 1), availW, availH, s);
+        windows = windows.slice(0, Math.max(n, 1));
+        this._shown = windows;
+
+        // A single oversized minimum never exceeds the area.
+        const w = Math.max(Math.round(Math.min(best.w, availW)), 1);
+        const thumbH = Math.round(w * CARD_RATIO);
         const cardH = header + thumbH;
         const totalH = best.rows * cardH + (best.rows - 1) * gap;
         let y = Math.round((height - totalH) / 2);
@@ -307,18 +346,18 @@ class AssistPanel {
             const inRow = windows.slice(row * best.cols, (row + 1) * best.cols);
             const rowW = inRow.length * w + (inRow.length - 1) * gap;
             let x = Math.round((width - rowW) / 2);
-            for (const win of inRow) {
+            inRow.forEach((win, col) => {
                 const card = new WindowCard(win, w, thumbH);
                 card.set_position(x, y);
                 card.row = row;
-                card.col = Math.round((x - (width - rowW) / 2) / (w + gap));
+                card.col = col;
                 card.setAccent(this._accent);
                 card.connect('chosen', () => this._assist.choose(this, win));
                 card.connect('close-requested', () => win.delete(global.get_current_time()));
                 this._cardLayer.add_child(card);
                 this._cards.push(card);
                 x += w + gap;
-            }
+            });
             y += cardH + gap;
         }
     }
@@ -374,16 +413,21 @@ class AssistPanel {
         return Clutter.EVENT_STOP;
     }
 
+    /** A window closed while the panel is open: re-flow the remaining cards. */
     removeWindow(win) {
-        const card = this._cards.find(c => c.win === win);
-        if (!card)
+        if (this._closed || !this._windows.includes(win))
             return;
-        this._cards = this._cards.filter(c => c !== card);
-        card.destroy();
-        if (!this._cards.length)
+        this._windows = this._windows.filter(w => w !== win);
+        if (!this._windows.length) {
             this._assist.dismiss();
-        else if (!this._cards.some(c => c.has_key_focus()))
-            this._cards[0].grab_key_focus();
+            return;
+        }
+        const focusedIndex = Math.max(0, this._cards.findIndex(c => c.has_key_focus()));
+        for (const card of this._cards)
+            card.destroy();
+        this._cards = [];
+        this._layoutCards(this._windows, ...this._size);
+        (this._cards[Math.min(focusedIndex, this._cards.length - 1)] ?? this._cards[0])?.grab_key_focus();
     }
 
     /** Fade out and remove. */
@@ -435,7 +479,7 @@ export class SnapAssist {
     }
 
     destroy() {
-        this.dismiss();
+        this.dismiss(false);
         global.workspace_manager.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
     }
@@ -460,16 +504,19 @@ export class SnapAssist {
     afterLayoutSnap(record, layout, zoneIndex) {
         if (!this.enabled || !record)
             return;
-        const queue = layout.zones.filter((z, i) => i !== zoneIndex);
+        // Continue with the zones after this one, then wrap around.
+        const zones = layout.zones;
+        const queue = zones.map((z, i) => zones[(zoneIndex + 1 + i) % zones.length])
+            .filter((z, i) => i < zones.length - 1);
         this._start(record, queue, layout);
     }
 
-    dismiss() {
+    dismiss(animate = true) {
         if (this._nextId) {
             GLib.source_remove(this._nextId);
             this._nextId = 0;
         }
-        this._panel?.close();
+        this._panel?.close(animate);
         this._panel = null;
         if (this._session) {
             for (const win of this._session.watched)
@@ -540,10 +587,13 @@ export class SnapAssist {
         let zone = null;
         while (s.queue.length) {
             const z = s.queue.shift();
-            if (G.coverage(z, others) < G.TAKEN) {
-                zone = z;
-                break;
-            }
+            if (G.coverage(z, others) >= G.TAKEN)
+                continue;
+            const r = G.zoneToRect(z, this._ext.snapper.workArea(s.monitor), this._ext.snapper.gap);
+            if (r.width < MIN_ZONE_WIDTH || r.height < MIN_ZONE_HEIGHT)
+                continue;
+            zone = z;
+            break;
         }
         const candidates = zone ? this._candidates() : [];
         if (!zone || !candidates.length) {
@@ -567,6 +617,16 @@ export class SnapAssist {
         const zone = panel.zone;
         this._panel.close();
         this._panel = null;
+        if (!win.get_compositor_private()) {
+            // It closed in the same instant; offer the same zone again.
+            s.queue.unshift(zone);
+            this._nextId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, NEXT_ZONE_DELAY_MS, () => {
+                this._nextId = 0;
+                this._showNext();
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
 
         const record = this._ext.snapper.snap(win, zone, s.monitor, {
             fill: false,
