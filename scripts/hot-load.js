@@ -3,10 +3,11 @@
 
 // Loads (or reloads) the installed SnapAssist extension into the running
 // GNOME Shell without logging out. Not part of the extension itself; it is
-// only run by hand. install.sh puts it in ~/.local/share/snapassist/.
-// Run it from Looking Glass (Alt+F2, type "lg", Enter) with:
+// only run by `snapassist reload` or by hand. install.sh puts it in
+// ~/.local/share/snapassist-tools/. To run it by hand, in Looking Glass
+// (Alt+F2, type "lg", Enter):
 //
-//   eval(new TextDecoder().decode(imports.gi.GLib.file_get_contents(imports.gi.GLib.get_user_data_dir() + '/snapassist/hot-load.js')[1]))
+//   eval(new TextDecoder().decode(imports.gi.GLib.file_get_contents(imports.gi.GLib.get_user_data_dir() + '/snapassist-tools/hot-load.js')[1]))
 //
 // GJS caches ES modules by URL, so reloading in place would keep running the
 // old code. Instead this copies the installed extension to a fresh folder
@@ -17,6 +18,8 @@
     const uuid = 'snapassist@oscaragredav';
     const PER_USER = 2;
     const mgr = Main.extensionManager;
+    if (!GLib.file_test(GLib.build_filenamev([GLib.get_user_data_dir(), 'gnome-shell', 'extensions', uuid, 'metadata.json']), GLib.FileTest.EXISTS))
+        return `${uuid} is not installed in the user extensions folder`;
 
     const src = Gio.File.new_for_path(GLib.build_filenamev(
         [GLib.get_user_data_dir(), 'gnome-shell', 'extensions', uuid]));

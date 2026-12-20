@@ -1,0 +1,577 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SnapAssist: herramienta de línea de comandos para la extensión de GNOME Shell.
+# Solo usa bash, gnome-extensions, gsettings y python3 (para JSON).
+set -uo pipefail
+
+UUID="snapassist@oscaragredav"
+SCHEMA="org.gnome.shell.extensions.snapassist"
+CLI_NAME="snapassist"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+TOOLS_DIR="$DATA_HOME/snapassist-tools"
+SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname "$SELF")"
+CONFLICTS="tiling-assistant@ubuntu.com tiling-assistant@leleat-on-github tilingshell@ferrarodomenico.com pop-shell@system76.com forge@jmmaranan.com wintile@nowsci.com gTile@vibou snaptile@muse83"
+ACTIONS="show-snap-layouts snap-top-half snap-bottom-half focus-group"
+
+if [ -t 1 ]; then
+    B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' Z=$'\e[0m'
+else
+    B='' G='' Y='' R='' Z=''
+fi
+err()  { printf '%serror:%s %s\n' "$B$R" "$Z" "$*" >&2; }
+usage_err() { err "$*"; echo "Prueba: $CLI_NAME --help" >&2; exit 2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---- localización de la extensión ------------------------------------------
+ext_dir() {
+    local d
+    for d in "$DATA_HOME/gnome-shell/extensions/$UUID" "/usr/local/share/gnome-shell/extensions/$UUID" "/usr/share/gnome-shell/extensions/$UUID"; do
+        [ -f "$d/metadata.json" ] && { echo "$d"; return 0; }
+    done
+    return 1
+}
+EXT_DIR="$(ext_dir || true)"
+
+gs() { # gsettings contra el esquema de la extensión (usa schemadir si existe)
+    if [ -n "$EXT_DIR" ] && [ -f "$EXT_DIR/schemas/gschemas.compiled" ]; then
+        gsettings --schemadir "$EXT_DIR/schemas" "$@"
+    else
+        gsettings "$@"
+    fi
+}
+need_ext() {
+    [ -n "$EXT_DIR" ] || { err "SnapAssist no está instalado. Instálalo con install.sh (ver --help)."; exit 1; }
+    have gsettings || { err "falta gsettings"; exit 1; }
+    [ -f "$EXT_DIR/schemas/gschemas.compiled" ] || {
+        err "esquema sin compilar en $EXT_DIR/schemas"
+        echo "  Solución: glib-compile-schemas \"$EXT_DIR/schemas\"" >&2; exit 1; }
+}
+meta() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$EXT_DIR/metadata.json" "$1" 2>/dev/null; }
+enabled_list() { gsettings get org.gnome.shell enabled-extensions 2>/dev/null || echo "[]"; }
+is_enabled() { [[ "$(enabled_list)" == *"'$1'"* ]]; }
+shell_major() { gnome-shell --version 2>/dev/null | grep -oE '[0-9]+' | head -n1; }
+ext_state() { LC_ALL=C gnome-extensions info "$UUID" 2>/dev/null | sed -n 's/^ *State: *//p' | head -n1; }
+conflicts_on() { local u; for u in $CONFLICTS; do is_enabled "$u" && echo "$u"; done; }
+legacy_found() {
+    local p
+    for p in "$DATA_HOME/snapassist" "$DATA_HOME/snapassist-test" "$DATA_HOME/snapassist-backups" \
+             "$CONFIG_HOME/snapassist" "$CONFIG_HOME/snapassist-test" \
+             "$CONFIG_HOME/systemd/user/snapassist.service" "$CONFIG_HOME/systemd/user/snapassist-test.service" \
+             "$HOME/.local/bin/snapassist-channel" "$HOME/.local/bin/snapassist-manage" \
+             "$HOME/.local/bin/snapassist-status" "$HOME/.local/bin/snapassist-doctor" \
+             "$DATA_HOME/gnome-shell/extensions/snapassist-test@oscaragredav"; do
+        [ -e "$p" ] && echo "$p"
+    done
+}
+
+# ---- ayuda ------------------------------------------------------------------
+help_main() {
+    cat <<'TXT'
+SnapAssist — layouts de ajuste de ventanas estilo Windows 11 para GNOME Shell.
+
+Uso: snapassist <comando> [opciones]
+
+Comandos:
+  status                     Versión, estado, sesión, GNOME Shell y conflictos
+  doctor                     Diagnóstico de solo lectura (OK / WARN / FAIL)
+  enable | disable           Activa o desactiva la extensión
+  prefs                      Abre las preferencias
+  layouts <sub>              Gestiona plantillas: list, add, remove, enable,
+                             disable, export, import
+  shortcuts <sub>            Atajos: list, set <acción> <acelerador>, reset
+  reload                     Carga en caliente la extensión instalada
+  version                    Muestra la versión
+  uninstall                  Desinstala (delega en install.sh --uninstall)
+  help [comando]             Esta ayuda
+
+Cada comando acepta --help. Ejemplos:
+  snapassist layouts add --name "Código" --columns 0.6,0.4
+  snapassist shortcuts set focus-group '<Super><Alt>Tab'
+  snapassist doctor
+
+Códigos de salida: 0 correcto, 1 error o diagnóstico con FAIL, 2 uso incorrecto.
+TXT
+}
+help_cmd() {
+    case "$1" in
+    status) echo "Uso: snapassist status [--json]
+Muestra versión, estado de la extensión, sesión (X11/Wayland), GNOME Shell,
+extensiones de tiling en conflicto y el edge-tiling nativo." ;;
+    doctor) echo "Uso: snapassist doctor
+Diagnóstico de solo lectura: instalación, esquema compilado, versión de Shell,
+extensiones en conflicto, instalación legada del daemon. Sale con 1 si hay FAIL." ;;
+    enable) echo "Uso: snapassist enable
+Activa la extensión (gnome-extensions enable + enabled-extensions)." ;;
+    disable) echo "Uso: snapassist disable
+Desactiva la extensión; GNOME recupera su edge-tiling nativo." ;;
+    prefs) echo "Uso: snapassist prefs
+Abre la ventana de preferencias (gnome-extensions prefs)." ;;
+    layouts) cat <<'TXT'
+Uso: snapassist layouts <subcomando>
+  list [--json]                      Lista plantillas en su orden efectivo
+  add [id] [--name N] (--zones Z | --columns C | --rows C | --file F) [--force]
+        Z = "x,y,w,h;x,y,w,h" en fracciones (0–1); C = "0.6,0.4" (fracciones
+        que se normalizan). id: custom:[a-z0-9._-]+ (si omites "custom:" se
+        añade; sin id se deriva del nombre). Máx. 10 zonas, sin solapar.
+  remove <id>                        Borra una plantilla personalizada
+  enable <id> | disable <id>         Muestra u oculta cualquier plantilla
+  export [archivo]                   Escribe las personalizadas en JSON (stdout por defecto)
+  import <archivo> [--replace]       Importa (fusiona por id; --replace sustituye todas)
+Formato: [{"id":"custom:codigo","name":"Código","zones":[{"x":0,"y":0,"w":0.6,"h":1},…]}]
+TXT
+    ;;
+    shortcuts) cat <<'TXT'
+Uso: snapassist shortcuts <subcomando>
+  list                               Atajos actuales
+  set <acción> <acelerador>          p. ej. set show-snap-layouts '<Super>z'
+                                     (también "Super+Alt+Tab"; "none" lo desactiva)
+  reset [acción]                     Restaura el valor por defecto (todos sin acción)
+Acciones: show-snap-layouts, snap-top-half, snap-bottom-half, focus-group
+TXT
+    ;;
+    reload) echo "Uso: snapassist reload [--print]
+Carga en caliente la copia instalada sin cerrar sesión. Intenta Shell.Eval
+(solo disponible en shells en modo inseguro); si no, imprime la orden para
+Looking Glass (Alt+F2, lg). --print solo imprime la orden." ;;
+    version) echo "Uso: snapassist version
+Imprime la versión de la CLI y de la extensión instalada." ;;
+    uninstall) echo "Uso: snapassist uninstall [--remove-legacy]
+Delega en install.sh --uninstall (busca install.sh junto a la CLI o lo descarga)." ;;
+    *) usage_err "comando desconocido: $1" ;;
+    esac
+}
+wants_help() { local a; for a in "$@"; do case "$a" in -h|--help) return 0 ;; esac; done; return 1; }
+
+# ---- status -----------------------------------------------------------------
+cmd_status() {
+    local json=0; [ "${1:-}" = "--json" ] && json=1
+    local ver="-" state="no instalada" en="no" sess="${XDG_SESSION_TYPE:-desconocida}" sh="-" confl edge saved
+    [ -n "$EXT_DIR" ] && ver="$(meta version-name)"; [ -z "$ver" ] && ver="$(meta version)"; [ -z "$ver" ] && ver="(sin versión)"
+    [ -z "$EXT_DIR" ] && ver="-"
+    if [ -n "$EXT_DIR" ]; then
+        state="$(ext_state)"; [ -n "$state" ] || state="desconocido (¿shell sin cargar la extensión?)"
+    fi
+    is_enabled "$UUID" && en="sí"
+    have gnome-shell && sh="$(gnome-shell --version 2>/dev/null | sed 's/GNOME Shell //')"
+    confl="$(conflicts_on | paste -sd, -)"
+    edge="$(gsettings get org.gnome.mutter edge-tiling 2>/dev/null || echo '?')"
+    saved=""; [ -n "$EXT_DIR" ] && [ -f "$EXT_DIR/schemas/gschemas.compiled" ] && saved="$(gs get "$SCHEMA" saved-edge-tiling 2>/dev/null | tr -d "'")"
+    if [ "$json" = 1 ]; then
+        python3 - "$ver" "$state" "$en" "$sess" "$sh" "$confl" "$edge" "$saved" <<'PY'
+import json, sys
+k = ["version","state","enabled","session","gnome_shell","conflicts","edge_tiling","saved_edge_tiling"]
+v = sys.argv[1:]
+d = dict(zip(k, v)); d["conflicts"] = [c for c in d["conflicts"].split(",") if c]
+print(json.dumps(d, ensure_ascii=False, indent=2))
+PY
+        return 0
+    fi
+    echo "SnapAssist $ver"
+    echo "  Estado:            $state"
+    echo "  En enabled-ext.:   $en"
+    echo "  Sesión:            $sess"
+    echo "  GNOME Shell:       $sh"
+    echo "  edge-tiling:       $edge${saved:+ (guardado por la extensión: $saved)}"
+    echo "  Tiling en conflicto: ${confl:-ninguno}"
+}
+
+# ---- doctor -----------------------------------------------------------------
+FAILS=0
+ok()   { printf '  %s[ OK ]%s %s\n' "$G" "$Z" "$*"; }
+warn() { printf '  %s[WARN]%s %s\n' "$Y" "$Z" "$*"; }
+fail() { printf '  %s[FAIL]%s %s\n' "$R" "$Z" "$*"; FAILS=$((FAILS+1)); }
+hint() { printf '         ↳ %s\n' "$*"; }
+cmd_doctor() {
+    echo "${B}SnapAssist doctor${Z} (solo lectura)"
+    local m
+    if have gsettings; then ok "gsettings disponible"; else fail "falta gsettings"; hint "instala glib2/gsettings-desktop-schemas"; fi
+    if have gnome-extensions; then ok "gnome-extensions disponible"; else warn "falta gnome-extensions"; hint "instala gnome-shell-extension-prefs o equivalente"; fi
+    if have gnome-shell; then
+        m="$(shell_major)"
+        if [ -n "$m" ] && [ "$m" -ge 46 ]; then ok "GNOME Shell $m (soportado: ≥46)"
+        else fail "GNOME Shell ${m:-desconocido} no soportado"; hint "se requiere GNOME Shell 46 o superior"; fi
+    else warn "gnome-shell no está en PATH"; fi
+    ok "sesión: ${XDG_SESSION_TYPE:-desconocida}"
+    if [ -z "$EXT_DIR" ]; then
+        fail "extensión no instalada ($UUID)"; hint "curl -fsSL https://raw.githubusercontent.com/oscaragredav/Snap-Assist-for-Linux/main/install.sh | bash"
+    else
+        ok "extensión instalada en $EXT_DIR"
+        local sv; sv="$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("shell-version",[])))' "$EXT_DIR/metadata.json" 2>/dev/null)"
+        if [ -n "${m:-}" ]; then
+            if [[ " $sv " == *" $m "* || " $sv " == *" $m."* ]]; then ok "metadata.json declara soporte para GNOME $m ($sv)"
+            else warn "metadata.json solo declara: ${sv:-nada}; GNOME $m podría no cargarla"; hint "busca una versión más reciente"; fi
+        fi
+        if [ -f "$EXT_DIR/schemas/gschemas.compiled" ]; then ok "esquema compilado"
+        else fail "falta schemas/gschemas.compiled"; hint "glib-compile-schemas \"$EXT_DIR/schemas\""; fi
+        if is_enabled "$UUID"; then ok "figura en enabled-extensions"; else warn "no está activada"; hint "snapassist enable"; fi
+        local st; st="$(ext_state)"
+        case "$st" in
+            ACTIVE|ENABLED) ok "estado de la extensión: $st" ;;
+            ERROR|OUT_OF_DATE) fail "estado de la extensión: $st"; hint "revisa: journalctl --user -b /usr/bin/gnome-shell | grep -i snapassist" ;;
+            "") warn "el Shell no informa el estado (aún no la cargó)"; hint "reinicia sesión (Wayland) o Alt+F2 → r (X11)" ;;
+            *) warn "estado de la extensión: $st" ;;
+        esac
+    fi
+    [ "$(gsettings get org.gnome.shell disable-user-extensions 2>/dev/null)" = "true" ] && {
+        fail "las extensiones de usuario están desactivadas"; hint "gsettings set org.gnome.shell disable-user-extensions false"; }
+    local c; c="$(conflicts_on)"
+    if [ -n "$c" ]; then warn "extensiones de tiling activas que pelean por arrastres/atajos: $(echo $c)"
+        hint "desactívalas: gnome-extensions disable <uuid>"
+    else ok "sin extensiones de tiling en conflicto"; fi
+    local et; et="$(gsettings get org.gnome.mutter edge-tiling 2>/dev/null || true)"
+    if [ "$et" = "true" ] && is_enabled "$UUID"; then warn "edge-tiling nativo sigue activo con SnapAssist activada"
+        hint "la extensión debería desactivarlo al cargar; reinicia la sesión"; fi
+    local l; l="$(legacy_found)"
+    if [ -n "$l" ]; then warn "restos del daemon Python antiguo:"; echo "$l" | sed 's/^/           /'
+        hint "elimínalos con: install.sh --remove-legacy"
+    else ok "sin restos del daemon antiguo"; fi
+    if have python3; then ok "python3 disponible"; else warn "falta python3 (los subcomandos layouts/shortcuts lo necesitan)"; fi
+    echo
+    if [ "$FAILS" -gt 0 ]; then echo "${R}$FAILS problema(s) FAIL${Z}"; return 1; fi
+    echo "${G}Sin fallos${Z}"
+}
+
+# ---- enable/disable/prefs ---------------------------------------------------
+cmd_enable() {
+    [ -n "$EXT_DIR" ] || { err "SnapAssist no está instalado"; exit 1; }
+    gnome-extensions enable "$UUID" >/dev/null 2>&1 || true
+    local cur; cur="$(enabled_list)"
+    if [[ "$cur" != *"'$UUID'"* ]]; then
+        if [[ "$cur" == "@as []" || "$cur" == "[]" ]]; then gsettings set org.gnome.shell enabled-extensions "['$UUID']"
+        else gsettings set org.gnome.shell enabled-extensions "${cur%]}, '$UUID']"; fi
+    fi
+    echo "SnapAssist activada."
+}
+cmd_disable() {
+    gnome-extensions disable "$UUID" >/dev/null 2>&1 || true
+    local cur; cur="$(enabled_list)"
+    if [[ "$cur" == *"'$UUID'"* ]]; then
+        cur=${cur//", '$UUID'"/}; cur=${cur//"'$UUID', "/}; cur=${cur//"'$UUID'"/}
+        gsettings set org.gnome.shell enabled-extensions "$cur"
+    fi
+    echo "SnapAssist desactivada."
+}
+cmd_prefs() {
+    [ -n "$EXT_DIR" ] || { err "SnapAssist no está instalado"; exit 1; }
+    have gnome-extensions || { err "falta gnome-extensions"; exit 1; }
+    exec gnome-extensions prefs "$UUID"
+}
+
+# ---- layouts / shortcuts (python embebido) ---------------------------------
+run_py() { # modo args...
+    need_ext
+    have python3 || { err "se necesita python3"; exit 1; }
+    SA_SCHEMADIR="$EXT_DIR/schemas" SA_SCHEMA="$SCHEMA" SA_EXT="$EXT_DIR" python3 -I -c "$PY_LIB" "$@"
+}
+read -r -d '' PY_LIB <<'PY' || true
+import json, os, re, subprocess, sys, ast
+
+SCHEMA = os.environ["SA_SCHEMA"]; SCHEMADIR = os.environ["SA_SCHEMADIR"]; EXT = os.environ["SA_EXT"]
+ACTIONS = ["show-snap-layouts", "snap-top-half", "snap-bottom-half", "focus-group"]
+FALLBACK_BUILTINS = [("builtin:half-half", "1/2 : 1/2"), ("builtin:two-thirds-left", "2/3 : 1/3"),
+    ("builtin:two-thirds-right", "1/3 : 2/3"), ("builtin:grid-2x2", "1/4 : 1/4 : 1/4 : 1/4"),
+    ("builtin:main-left", "1/2 : 1/4 : 1/4"), ("builtin:three-columns", "1/3 : 1/3 : 1/3")]
+EPS = 1e-6
+
+def die(msg, code=1):
+    print("error: " + msg, file=sys.stderr); sys.exit(code)
+
+def gs(*a):
+    r = subprocess.run(["gsettings", "--schemadir", SCHEMADIR] + list(a), capture_output=True, text=True)
+    if r.returncode != 0: die(r.stderr.strip() or "gsettings falló")
+    return r.stdout.strip()
+
+def parse(text):
+    text = re.sub(r"^@\w+\s+", "", text.strip())
+    try: return ast.literal_eval(text)
+    except Exception: die("no pude interpretar el valor de gsettings: " + text)
+
+def get(key): return parse(gs("get", SCHEMA, key))
+def put(key, value):
+    if isinstance(value, str): v = repr(value)
+    else: v = "[" + ", ".join(repr(x) for x in value) + "]"
+    gs("set", SCHEMA, key, v if v != "[]" else "@as []")
+
+def builtins():
+    try:
+        src = open(os.path.join(EXT, "layouts.js"), encoding="utf-8").read()
+        found = re.findall(r"\[\s*'(builtin:[a-z0-9._-]+)'\s*,\s*'([^']*)'\s*\]", src)
+        if found: return found
+    except OSError: pass
+    return FALLBACK_BUILTINS
+
+def custom():
+    try: data = json.loads(get("custom-layouts") or "[]")
+    except Exception: data = []
+    return data if isinstance(data, list) else []
+
+ID_RE = re.compile(r"^custom:[a-z0-9._-]+$")
+def validate(layout):
+    if not isinstance(layout, dict): return "no es un objeto"
+    lid = layout.get("id")
+    if not isinstance(lid, str) or not ID_RE.match(lid): return "id inválido (debe ser custom:[a-z0-9._-]+): %r" % (lid,)
+    if not isinstance(layout.get("name", ""), str): return "name debe ser texto"
+    zones = layout.get("zones")
+    if not isinstance(zones, list) or not 1 <= len(zones) <= 10: return "%s: se requieren de 1 a 10 zonas" % lid
+    rects = []
+    for i, z in enumerate(zones):
+        try: x, y, w, h = (float(z[k]) for k in "xywh")
+        except Exception: return "%s: zona %d debe tener x,y,w,h numéricos" % (lid, i + 1)
+        if x < -EPS or y < -EPS or w <= EPS or h <= EPS or x + w > 1 + EPS or y + h > 1 + EPS:
+            return "%s: zona %d fuera de [0,1] o de tamaño nulo" % (lid, i + 1)
+        rects.append((x, y, w, h))
+    for i in range(len(rects)):
+        for j in range(i + 1, len(rects)):
+            a, b = rects[i], rects[j]
+            if min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > EPS and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > EPS:
+                return "%s: las zonas %d y %d se solapan" % (lid, i + 1, j + 1)
+    return None
+
+def slug(text):
+    import unicodedata
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^a-z0-9._-]+", "-", text.lower().strip()).strip("-")
+    return s or "plantilla"
+
+def effective():
+    items = [(i, n, "builtin") for i, n in builtins()] + [(l["id"], l.get("name") or l["id"], "custom") for l in custom() if isinstance(l, dict) and "id" in l]
+    order = get("layout-order"); pos = {i: k for k, i in enumerate(order)}
+    items = sorted(enumerate(items), key=lambda p: (pos.get(p[1][0], len(order) + p[0])))
+    return [p[1] for p in items]
+
+def save_custom(lst): put("custom-layouts", json.dumps(lst, ensure_ascii=False, separators=(",", ":")))
+
+def norm_zone(z): return {k: round(float(z[k]), 6) for k in "xywh"}
+
+def cmd_layouts_list(args):
+    dis = set(get("disabled-layouts")); rows = effective()
+    if "--json" in args:
+        print(json.dumps([{"id": i, "name": n, "kind": k, "enabled": i not in dis} for i, n, k in rows], ensure_ascii=False, indent=2)); return
+    print("%-28s %-10s %-8s %s" % ("ID", "TIPO", "ESTADO", "NOMBRE"))
+    for i, n, k in rows: print("%-28s %-10s %-8s %s" % (i, k, "oculta" if i in dis else "activa", n))
+
+def zones_from_args(opts):
+    if opts.get("zones"):
+        out = []
+        for part in opts["zones"].split(";"):
+            part = part.strip()
+            if not part: continue
+            try: x, y, w, h = (float(v) for v in part.split(","))
+            except ValueError: die("zona inválida %r (formato x,y,w,h)" % part, 2)
+            out.append({"x": x, "y": y, "w": w, "h": h})
+        return out
+    for key, vertical in (("columns", False), ("rows", True)):
+        if opts.get(key):
+            try: vals = [float(v) for v in opts[key].split(",")]
+            except ValueError: die("--%s requiere números separados por comas" % key, 2)
+            if not vals or any(v <= 0 for v in vals): die("--%s requiere valores positivos" % key, 2)
+            total = sum(vals); pos = 0.0; out = []
+            for v in vals:
+                f = v / total
+                out.append({"x": 0, "y": pos, "w": 1, "h": f} if vertical else {"x": pos, "y": 0, "w": f, "h": 1}); pos += f
+            return out
+    return None
+
+def cmd_layouts_add(args):
+    opts, pos, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--name", "--zones", "--columns", "--rows", "--file"):
+            if i + 1 >= len(args): die("%s necesita un valor" % a, 2)
+            opts[a[2:]] = args[i + 1]; i += 2
+        elif a == "--force": opts["force"] = True; i += 1
+        elif a.startswith("-"): die("opción desconocida: " + a, 2)
+        else: pos.append(a); i += 1
+    if len(pos) > 1: die("demasiados argumentos", 2)
+    if opts.get("file"):
+        try: layout = json.load(sys.stdin if opts["file"] == "-" else open(opts["file"], encoding="utf-8"))
+        except (OSError, ValueError) as e: die("no pude leer %s: %s" % (opts["file"], e))
+        if isinstance(layout, list) and len(layout) == 1: layout = layout[0]
+        if not isinstance(layout, dict): die("--file debe contener un objeto de plantilla")
+    else:
+        zones = zones_from_args(opts)
+        if zones is None: die("indica --zones, --columns, --rows o --file", 2)
+        name = opts.get("name") or (pos[0] if pos else None)
+        if not name: die("indica --name o un id", 2)
+        lid = pos[0] if pos else slug(name)
+        layout = {"id": lid, "name": name, "zones": zones}
+    lid = str(layout.get("id", ""))
+    if not lid.startswith("custom:"): lid = "custom:" + slug(lid)
+    layout["id"] = lid; layout.setdefault("name", lid[7:])
+    err = validate(layout)
+    if err: die(err)
+    layout = {"id": lid, "name": layout["name"], "zones": [norm_zone(z) for z in layout["zones"]]}
+    cur = custom()
+    if any(isinstance(l, dict) and l.get("id") == lid for l in cur):
+        if not opts.get("force"): die("ya existe %s (usa --force para reemplazarla)" % lid)
+        cur = [l for l in cur if not (isinstance(l, dict) and l.get("id") == lid)]
+    cur.append(layout); save_custom(cur); print("Plantilla %s añadida (%d zonas)." % (lid, len(layout["zones"])))
+
+def cmd_layouts_remove(args):
+    if len(args) != 1: die("uso: layouts remove <id>", 2)
+    lid = args[0]
+    if lid.startswith("builtin:"): die("las plantillas integradas no se borran; usa: layouts disable %s" % lid)
+    cur = custom()
+    if not any(isinstance(l, dict) and l.get("id") == lid for l in cur): die("no existe la plantilla %s" % lid)
+    save_custom([l for l in cur if not (isinstance(l, dict) and l.get("id") == lid)])
+    put("layout-order", [x for x in get("layout-order") if x != lid]); put("disabled-layouts", [x for x in get("disabled-layouts") if x != lid])
+    print("Plantilla %s eliminada." % lid)
+
+def cmd_layouts_toggle(args, enable):
+    if len(args) != 1: die("uso: layouts %s <id>" % ("enable" if enable else "disable"), 2)
+    lid = args[0]
+    if lid not in {i for i, _, _ in effective()}: die("no existe la plantilla %s (mira: layouts list)" % lid)
+    dis = [x for x in get("disabled-layouts") if x != lid]
+    if not enable: dis.append(lid)
+    put("disabled-layouts", dis); print("Plantilla %s %s." % (lid, "activada" if enable else "oculta"))
+
+def cmd_layouts_export(args):
+    text = json.dumps(custom(), ensure_ascii=False, indent=2) + "\n"
+    if args and args[0] != "-":
+        try: open(args[0], "w", encoding="utf-8").write(text)
+        except OSError as e: die(str(e))
+        print("Exportadas %d plantilla(s) a %s" % (len(custom()), args[0]))
+    else: sys.stdout.write(text)
+
+def cmd_layouts_import(args):
+    replace = "--replace" in args; args = [a for a in args if a != "--replace"]
+    if len(args) != 1: die("uso: layouts import <archivo> [--replace]", 2)
+    try: data = json.load(sys.stdin if args[0] == "-" else open(args[0], encoding="utf-8"))
+    except (OSError, ValueError) as e: die("no pude leer %s: %s" % (args[0], e))
+    if isinstance(data, dict) and isinstance(data.get("layouts"), list): data = data["layouts"]
+    if not isinstance(data, list): die("el archivo debe contener una lista de plantillas")
+    clean = []
+    for n, l in enumerate(data, 1):
+        if isinstance(l, dict): l.setdefault("name", str(l.get("id", ""))[7:])
+        e = validate(l)
+        if e: die("plantilla #%d: %s (no se importó nada)" % (n, e))
+        clean.append({"id": l["id"], "name": l["name"], "zones": [norm_zone(z) for z in l["zones"]]})
+    merged = [] if replace else custom()
+    ids = {c["id"] for c in clean}
+    merged = [l for l in merged if not (isinstance(l, dict) and l.get("id") in ids)] + clean
+    save_custom(merged); print("Importadas %d plantilla(s); total personalizadas: %d." % (len(clean), len(merged)))
+
+ACCEL_RE = re.compile(r"^(<(Super|Alt|Control|Shift|Primary|Meta|Hyper)>)*[A-Za-z0-9_]+$")
+MODS = {"super": "Super", "win": "Super", "alt": "Alt", "ctrl": "Control", "control": "Control", "shift": "Shift", "primary": "Primary", "meta": "Meta", "hyper": "Hyper"}
+def norm_accel(text):
+    t = text.strip()
+    if t.lower() in ("none", ""): return None
+    if "<" not in t and "+" in t:
+        parts = t.split("+"); mods = []
+        for m in parts[:-1]:
+            if m.lower() not in MODS: die("modificador desconocido %r en %r" % (m, text), 2)
+            mods.append("<%s>" % MODS[m.lower()])
+        t = "".join(mods) + parts[-1]
+    if not ACCEL_RE.match(t): die("acelerador inválido %r (ejemplo: <Super><Alt>Tab)" % text, 2)
+    return t
+
+def other_bindings():
+    out = {}
+    for schema in ("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings", "org.gnome.mutter.wayland.keybindings"):
+        r = subprocess.run(["gsettings", "list-recursively", schema], capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            parts = line.split(" ", 2)
+            if len(parts) == 3:
+                for a in re.findall(r"'([^']+)'", parts[2]): out.setdefault(a, []).append("%s %s" % (schema.split(".")[-2] if schema.endswith("keybindings") else schema, parts[1]))
+    return out
+
+def cmd_shortcuts(args):
+    sub = args[0] if args else "list"; rest = args[1:]
+    if sub == "list":
+        for a in ACTIONS: print("%-20s %s" % (a, ", ".join(get(a)) or "(desactivado)"))
+    elif sub == "set":
+        if len(rest) != 2: die("uso: shortcuts set <acción> <acelerador>", 2)
+        act, acc = rest
+        if act not in ACTIONS: die("acción desconocida %r; válidas: %s" % (act, ", ".join(ACTIONS)), 2)
+        accel = norm_accel(acc)
+        if accel:
+            clash = other_bindings().get(accel)
+            if clash: print("aviso: %s ya lo usa GNOME en: %s" % (accel, ", ".join(clash[:3])), file=sys.stderr)
+            for o in ACTIONS:
+                if o != act and accel in get(o): print("aviso: %s también está asignado a %s" % (accel, o), file=sys.stderr)
+        put(act, [accel] if accel else [])
+        print("%s = %s" % (act, accel or "(desactivado)"))
+    elif sub == "reset":
+        if len(rest) > 1: die("uso: shortcuts reset [acción]", 2)
+        if rest and rest[0] not in ACTIONS: die("acción desconocida %r" % rest[0], 2)
+        for a in (rest or ACTIONS): gs("reset", SCHEMA, a)
+        print("Restaurado.")
+    else: die("subcomando desconocido: %s (list|set|reset)" % sub, 2)
+
+mode, args = sys.argv[1], sys.argv[2:]
+if mode == "layouts":
+    sub = args[0] if args else "list"; rest = args[1:]
+    {"list": cmd_layouts_list, "add": cmd_layouts_add, "remove": cmd_layouts_remove, "export": cmd_layouts_export,
+     "import": cmd_layouts_import, "enable": lambda a: cmd_layouts_toggle(a, True), "disable": lambda a: cmd_layouts_toggle(a, False)
+    }.get(sub, lambda a: die("subcomando desconocido: %s (list|add|remove|enable|disable|export|import)" % sub, 2))(rest)
+elif mode == "shortcuts": cmd_shortcuts(args)
+PY
+
+# ---- reload -----------------------------------------------------------------
+hot_load_path() {
+    local p
+    for p in "$TOOLS_DIR/hot-load.js" "$SELF_DIR/../scripts/hot-load.js"; do [ -f "$p" ] && { readlink -f "$p"; return 0; }; done
+    return 1
+}
+cmd_reload() {
+    [ -n "$EXT_DIR" ] || { err "SnapAssist no está instalado"; exit 1; }
+    local hl; hl="$(hot_load_path)" || { err "no encuentro hot-load.js (reinstala con install.sh)"; exit 1; }
+    local js="eval(new TextDecoder().decode(imports.gi.GLib.file_get_contents('$hl')[1]))"
+    if [ "${1:-}" != "--print" ] && have gdbus; then
+        local out
+        out="$(gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "$js" 2>&1)" || true
+        if [[ "$out" == "(true,"* ]]; then echo "Extensión recargada en caliente."; return 0; fi
+    fi
+    [ "${1:-}" = "--print" ] || echo "El Shell no permite evaluar código desde fuera (es lo normal). Hazlo a mano:"
+    [ "${1:-}" != "--print" ] || echo "Carga en caliente manual:"
+    echo "  1. Pulsa Alt+F2, escribe  lg  y Enter (Looking Glass)."
+    echo "  2. Pega esta línea en su campo de entrada y Enter:"
+    echo
+    echo "     $js"
+    echo
+    echo "  (Wayland solo carga extensiones nuevas al iniciar sesión; en X11 también sirve Alt+F2 → r.)"
+}
+
+# ---- version / uninstall ----------------------------------------------------
+cmd_version() {
+    local v="-"; [ -n "$EXT_DIR" ] && { v="$(meta version-name)"; [ -n "$v" ] || v="$(meta version)"; [ -n "$v" ] || v="sin versión"; }
+    echo "snapassist CLI 2.0"
+    echo "extensión $UUID: $v"
+}
+cmd_uninstall() {
+    local inst=""
+    for p in "$SELF_DIR/../install.sh" "$TOOLS_DIR/install.sh"; do [ -f "$p" ] && { inst="$p"; break; }; done
+    if [ -n "$inst" ]; then exec bash "$inst" --uninstall "$@"; fi
+    have curl || have wget || { err "no encuentro install.sh ni curl/wget para descargarlo"; exit 1; }
+    local t; t="$(mktemp)"
+    if have curl; then curl -fsSL -o "$t" https://raw.githubusercontent.com/oscaragredav/Snap-Assist-for-Linux/main/install.sh
+    else wget -q -O "$t" https://raw.githubusercontent.com/oscaragredav/Snap-Assist-for-Linux/main/install.sh; fi || { rm -f "$t"; err "no pude descargar install.sh"; exit 1; }
+    bash "$t" --uninstall "$@"; local rc=$?; rm -f "$t"; exit $rc
+}
+
+# ---- despacho ---------------------------------------------------------------
+[ $# -ge 1 ] || { help_main; exit 0; }
+cmd="$1"; shift
+case "$cmd" in
+    -h|--help) help_main ;;
+    help) if [ $# -ge 1 ]; then help_cmd "$1"; else help_main; fi ;;
+    -V|--version|version) wants_help "$@" && { help_cmd version; exit 0; }; cmd_version ;;
+    status|doctor|enable|disable|prefs|reload|uninstall)
+        wants_help "$@" && { help_cmd "$cmd"; exit 0; }
+        case "$cmd" in
+            status) [ $# -le 1 ] && { [ $# -eq 0 ] || [ "$1" = --json ]; } || usage_err "opción desconocida: $1"; cmd_status "$@" ;;
+            doctor) cmd_doctor ;;
+            enable) cmd_enable ;;
+            disable) cmd_disable ;;
+            prefs) cmd_prefs ;;
+            reload) cmd_reload "$@" ;;
+            uninstall) cmd_uninstall "$@" ;;
+        esac ;;
+    layouts|shortcuts)
+        if wants_help "$@" || [ "${1:-}" = help ]; then help_cmd "$cmd"; exit 0; fi
+        if [ "$cmd" = layouts ] && [ $# -eq 0 ]; then set -- list; fi
+        run_py "$cmd" "$@" ;;
+    *) usage_err "comando desconocido: $cmd" ;;
+esac
