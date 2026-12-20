@@ -7,10 +7,24 @@ rellenar los espacios libres, de forma parecida a Snap Assist de Windows.
 
 No necesitas saber programar para instalarlo ni para usarlo.
 
-> **Importante:** actualmente funciona en sesiones **X11 (Xorg)** de Zorin OS,
-> Ubuntu y distribuciones similares. Wayland todavía no es compatible.
+> **Importante:** la versión estable **1.1.0** funciona en sesiones **X11
+> (Xorg)** de Zorin OS, Ubuntu y distribuciones similares. El soporte de
+> **Wayland** existe solo en la versión de desarrollo **2.0.0.dev0**, que se
+> instala en el canal de prueba y requiere **GNOME Shell 46**.
 
-La versión estable actual es **1.1.0**. Se distribuye bajo GPL-3.0-only.
+Se distribuye bajo GPL-3.0-only. Para saber qué está implementado y qué está
+verificado, consulta [docs/STATUS.md](docs/STATUS.md).
+
+## Estado de las versiones
+
+| Versión | Dónde está | Sesiones | Estado |
+|---|---|---|---|
+| **1.1.0** | rama `main` | X11/Xorg | Estable |
+| **2.0.0.dev0** | rama `dev` | GNOME Shell 46 en X11 y Wayland (y X11 directo) | En desarrollo; se instala solo en el canal `test` |
+
+Si descargas la rama `dev`, `bash install.sh` sin opciones se **niega** a
+sobrescribir la instalación estable con una versión de desarrollo: usa
+`bash install.sh --channel test` (véase más abajo).
 
 ## Qué puedes hacer
 
@@ -19,10 +33,14 @@ La versión estable actual es **1.1.0**. Se distribuye bajo GPL-3.0-only.
 - Ver qué aplicación estás organizando antes de elegir su posición.
 - Completar los espacios con sugerencias fáciles de identificar, como
   `Mozilla Firefox - Wikipedia` o `Archivos - Descargas`.
-- Usar ventanas de otros escritorios o que estén minimizadas.
+- Usar ventanas de otros escritorios o que estén minimizadas (X11).
+- Ordenar las sugerencias por uso reciente.
 - Recuperar el tamaño anterior de una ventana al separarla de su zona.
 - Volver a mostrar juntas las ventanas de un mismo grupo.
 - Trabajar con más de un monitor.
+- *(2.0, GNOME)* Completar con sugerencias el snap lateral nativo
+  (`Super+←` / `Super+→`), personalizar layouts y atajos con un editor gráfico y
+  usar Wayland.
 
 ## Requisitos
 
@@ -54,7 +72,7 @@ cd Snap-Assist-for-Linux
 bash install.sh
 ```
 
-Cuando aparezca `Estado: activo`, la instalación habrá terminado. Puedes cerrar
+Cuando aparezca `Estado: estable activo.`, la instalación habrá terminado. Puedes cerrar
 la terminal: SnapAssist queda funcionando en segundo plano y se inicia
 automáticamente al entrar en tu sesión.
 
@@ -78,7 +96,11 @@ volver a la instalación estable:
 snapassist-channel stable
 ```
 
-Consulta ambos estados con `snapassist-channel status`. Si el canal solicitado
+Consulta ambos estados con `snapassist-channel status` (o `snapassist-status`,
+que además admite `--json`). Ejecutado sin argumentos, `snapassist-channel`
+abre un menú para activar un canal, instalar desde una carpeta local, descargar
+la última release de GitHub (`snapassist-channel download-release stable|test`)
+o lanzar el diagnóstico. Si el canal solicitado
 no puede arrancar, el selector intenta restaurar el servicio y la extensión
 que estaban activos. En runtime GNOME solo confirma el cambio después de un
 handshake y snapshot D-Bus de solo lectura.
@@ -93,10 +115,17 @@ gnome-extensions prefs snapassist-test@oscaragredav
 ```
 
 Desde Preferencias puedes crear, duplicar, ordenar, activar y editar layouts,
-además de cambiar los tres atajos. Reinicia `snapassist-test.service` para
-aplicar los cambios al daemon de prueba. Estas funciones experimentales no
-cambian el soporte declarado de la versión estable 1.1.0, que continúa siendo
-solo X11.
+además de cambiar los tres atajos. Los cambios se aplican automáticamente en
+pocos segundos, sin reiniciar el servicio (si el archivo contiene errores, se
+conserva la configuración anterior y aparece un aviso). Estas funciones
+experimentales no cambian el soporte declarado de la versión estable 1.1.0,
+que continúa siendo solo X11.
+
+Para comprobar que todo está en orden usa el diagnóstico de solo lectura:
+
+```bash
+snapassist-doctor
+```
 
 ## Cómo se usa
 
@@ -124,6 +153,8 @@ ya hayas colocado conservarán su posición.
 
 ## Redimensión y desacople en grupos de ventanas (Snap Groups)
 
+Detalles técnicos en [docs/SNAP_GROUPS.md](docs/SNAP_GROUPS.md).
+
 - **Reajuste dinámico de grupo:** Al tener un grupo de ventanas acopladas (por ejemplo, dos ventanas al 50%:50%) y redimensionar una de ellas (arrastrando su borde a 66%), las ventanas restantes del grupo se acomodan automáticamente (por ejemplo, al 34%) para llenar de forma continua el espacio de trabajo.
 - **Tolerancia a tamaños mínimos:** Si una aplicación impone un tamaño mínimo y no puede reducirse tanto como exige la nueva partición, se reduce lo máximo posible manteniéndose dentro del grupo. Al traer esa ventana al primer plano (haciendo clic o enfocándola), se visualiza ocupando todo el espacio requerido sin romper la pertenencia al grupo.
 - **Desacoplar por arrastre:** Arrastrar una ventana desde su barra de título fuera de su zona asignada la desacopla del grupo y recupera el tamaño y la posición flotante que tenía antes.
@@ -144,8 +175,11 @@ Si aparece detenido, reinícialo:
 systemctl --user restart snapassist
 ```
 
-También puedes pulsar `Super+/` para ver un aviso con el estado. Si tu sesión
-es Wayland, cambia a X11/Xorg como se explica en la sección de requisitos.
+También puedes pulsar `Super+/` para ver un aviso con el estado. Si usas la
+versión estable y tu sesión es Wayland, cambia a X11/Xorg como se explica en
+la sección de requisitos. Con el canal `test` en GNOME, ejecuta
+`snapassist-doctor` y revisa que la extensión esté habilitada
+(`gnome-extensions list --enabled`).
 
 ### El instalador muestra un error
 
@@ -190,7 +224,8 @@ esa información a un servicio en línea.
 ## Limitaciones conocidas
 
 - La versión estable 1.1.0 no soporta Wayland; el canal experimental 2.x lo
-  implementa mediante GNOME Shell 46.
+  implementa mediante GNOME Shell 46. No se soportan otras versiones de GNOME
+  ni KDE/KWin.
 - Algunas aplicaciones pueden ajustar ligeramente el tamaño solicitado.
 - Los atajos pueden entrar en conflicto con combinaciones ya reservadas por el
   escritorio u otra aplicación.
@@ -204,3 +239,17 @@ e incluye tu distribución de Linux, si usas X11 y qué ocurrió.
 Los diagnósticos de `scratch/` son herramientas para mantenedores y no forman
 parte del paquete instalado. Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para
 ejecutar las comprobaciones de desarrollo.
+
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [docs/STATUS.md](docs/STATUS.md) | Estado actual, verificación y problemas conocidos |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Arquitectura, hilos, flujos y canales |
+| [docs/CODE_MAP.md](docs/CODE_MAP.md) | Qué hace cada archivo |
+| [docs/configuration.md](docs/configuration.md) | Configuración de layouts y atajos |
+| [docs/protocol.md](docs/protocol.md) | Protocolo D-Bus con GNOME Shell |
+| [docs/SNAP_GROUPS.md](docs/SNAP_GROUPS.md) | Snap Groups y reajuste dinámico |
+| [docs/release.md](docs/release.md) | Construcción, actualización y rollback |
+| [ROADMAP.md](ROADMAP.md) · [PLAN_EVOLUCION_1.1_A_2.0.md](PLAN_EVOLUCION_1.1_A_2.0.md) | Plan y puertas de validación |
+| [CHANGELOG.md](CHANGELOG.md) | Historial de cambios |

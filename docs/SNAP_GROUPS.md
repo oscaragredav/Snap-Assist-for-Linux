@@ -96,6 +96,11 @@ Algunas aplicaciones (por ejemplo, terminales con celdas de caracteres, clientes
 
 ## 5. Compatibilidad Multi-Plataforma (X11 y GNOME/Wayland)
 
+> Estado: ambos caminos están implementados y cubiertos por pruebas unitarias
+> (`tests/test_phase8.py`, `tests/test_native_coordinator.py`,
+> `tests/test_native_state.py`). La validación manual sobre un escritorio real
+> sigue pendiente; véase [`STATUS.md`](STATUS.md).
+
 La arquitectura de ajuste dinámico está implementada de manera simétrica:
 - **En X11 (Backend clásico):** `GroupManager.adjust_group_for_window_resize` + `LayoutEngine` en `snapassist/snap/group_manager.py`.
 - **En Wayland / GNOME 46+ (Runtime nativo):** `NativeSnapCoordinator._adjust_native_group_for_resize` + `LogicalRect` en `snapassist/core/native_coordinator.py`.

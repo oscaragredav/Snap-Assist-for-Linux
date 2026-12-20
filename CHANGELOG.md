@@ -17,6 +17,18 @@ All notable changes to SnapAssist are documented here. This project follows
   D-Bus protocol.
 - Native layout and suggestion presentation, semantic platform contracts and
   a graphical editor for custom layouts and shortcuts.
+- `snapassist-status` (read-only, optional `--json`) and `snapassist-doctor`
+  (read-only diagnostics of payload, service, extension and GNOME protocol).
+- `snapassist-channel` interactive menu, `status` and
+  `download-release stable|test` subcommands.
+- GNOME: after a native Mutter side snap (`Super+Left`/`Super+Right`) the
+  extension reports `window-snapped` and the coordinator offers suggestions for
+  the remaining half.
+- GNOME: suggestions are ordered by most recently used window.
+- X11 layout selector accepts keypad digits and `KP_Enter`, with or without
+  NumLock.
+- Project documentation: `docs/STATUS.md`, `docs/ARCHITECTURE.md` and
+  `docs/CODE_MAP.md`.
 
 ### Changed
 
@@ -32,6 +44,16 @@ All notable changes to SnapAssist are documented here. This project follows
   IDs, JSON or coordinates.
 - Layout and shortcut changes reload automatically, and preferences are
   accessible directly from the native layout selector.
+- Side-snap detection in the GNOME extension now debounces geometry signals,
+  ignores moves requested by SnapAssist itself, requires the window to hold
+  focus and reads the work area from `Main.layoutManager`.
+- Removed the GitHub Actions workflow, `scripts/manual-gate.py`,
+  `docs/validation/` and `artifacts/manual-validation/`.
+  `scripts/validate-roadmap.py` is now a simplified validator (test suite,
+  `compileall`, `git diff --check`, release build and an optional manual
+  confirmation) with a single `--skip-manual` option.
+- Refreshed README, ROADMAP, CONTRIBUTING, configuration, protocol, release and
+  ADR documents to match the current tree.
 
 ### Fixed
 
@@ -52,6 +74,13 @@ All notable changes to SnapAssist are documented here. This project follows
 - Fixed new-layout creation incorrectly treating a null source as an existing
   custom layout.
 - Rendered `WorkingDirectory` without incompatible quotes in user services.
+
+- `scripts/build-release.sh` no longer copies the removed `.github` directory
+  and now bundles `snapassist-status` and `snapassist-doctor`.
+
+### Known issues
+
+- No Git tags exist for `v1.1.0` or any 2.0 prerelease.
 
 ## [1.1.0] - 2026-08-12
 

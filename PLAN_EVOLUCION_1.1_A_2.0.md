@@ -3,6 +3,13 @@
 Este documento fija la ruta acordada. **1.1.0** es el punto estable y
 recuperable de X11; las etapas posteriores son prereleases de 2.0.
 
+> **Estado a 2026-12-20 (`dev`, `2.0.0.dev0`):** las etapas técnicas de este
+> plan (alpha.1 a beta.1 y gran parte de rc.1) están implementadas en el árbol
+> de desarrollo, pero no se ha creado ningún tag ni se ha archivado evidencia
+> de las puertas manuales. Véase [`docs/STATUS.md`](docs/STATUS.md) y
+> [`ROADMAP.md`](ROADMAP.md). El plan se conserva como registro de decisiones;
+> las secciones «Después de 2.0» siguen sin iniciarse.
+
 ## Decisiones de arquitectura
 
 - Plataforma de referencia: GNOME Shell 46 sobre Zorin OS 18.1.

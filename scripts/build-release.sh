@@ -48,10 +48,10 @@ SOURCE_DATE_EPOCH="${BUILD_EPOCH}" \
 
 source_stage="${temporary}/snapassist-${VERSION}"
 install -d "${source_stage}"
-for item in snapassist gnome-extension protocol scripts docs tests .github; do
+for item in snapassist gnome-extension protocol scripts docs tests; do
     cp -a "${ROOT_DIR}/${item}" "${source_stage}/"
 done
-for item in install.sh snapassist.service snapassist-channel snapassist-manage pyproject.toml requirements.txt README.md LICENSE CHANGELOG.md ROADMAP.md PLAN_EVOLUCION_1.1_A_2.0.md; do
+for item in install.sh snapassist.service snapassist-channel snapassist-manage snapassist-status snapassist-doctor pyproject.toml requirements.txt README.md LICENSE CHANGELOG.md ROADMAP.md PLAN_EVOLUCION_1.1_A_2.0.md; do
     cp -a "${ROOT_DIR}/${item}" "${source_stage}/"
 done
 find "${source_stage}" -type d -name __pycache__ -prune -exec rm -rf -- {} +

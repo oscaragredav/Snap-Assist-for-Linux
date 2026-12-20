@@ -1,6 +1,6 @@
 # ADR 0001 — Integración GNOME/Mutter para SnapAssist 2.0
 
-- Estado: propuesto, pendiente de U2
+- Estado: propuesto; **implementado** en el árbol `dev` (2.0.0.dev0), pero la puerta U2 no tiene evidencia archivada
 - Fecha: 2026-08-12
 - Plataforma de referencia: Zorin OS 18.1, GNOME Shell 46
 
@@ -18,7 +18,19 @@ El spike usa exclusivamente:
 - Objeto `/org/snapassist/Shell/Test`.
 - Interfaz inicial `org.snapassist.Shell1`.
 
-La identidad pública estable no se utilizará hasta la promoción de un release.
+La identidad pública estable (`org.snapassist.Shell`, UUID
+`snapassist@oscaragredav`) no se utilizará hasta la promoción de un release. El
+instalador ya sabe derivarla del canal `test`, pero está bloqueada para
+versiones de desarrollo.
+
+## Actualización (2026-12-20)
+
+La decisión se ejecutó: existen la extensión GNOME 46, el protocolo
+versionado, el cliente y el core neutral en Python, y la UI nativa. El ADR
+sigue formalmente pendiente de U2; los documentos de validación
+(`docs/validation/`) se retiraron en `bd6ec79`, por lo que la matriz de
+capacidades × sesión (X11, Wayland, XWayland) debe volver a documentarse antes
+de aceptarlo. Ver [`../STATUS.md`](../STATUS.md).
 
 ## Condiciones para aceptar
 
