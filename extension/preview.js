@@ -8,6 +8,7 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
+import St from 'gi://St';
 
 import {Acrylic} from './acrylic.js';
 import {accentRgb} from './compat.js';
@@ -20,6 +21,21 @@ const HIDE_MS = 140;
 export const OUTER_INSET = 8;
 export const INNER_INSET = 4;
 const RADIUS = 12;
+
+export function stageScale() {
+    return St.ThemeContext.get_for_stage(global.stage).scale_factor;
+}
+
+/** Effective scale of one monitor (fractional included); the stage's if unknown. */
+export function monitorScale(index) {
+    let s = 0;
+    try {
+        s = global.display.get_monitor_scale(index);
+    } catch (e) {
+        s = 0;
+    }
+    return s > 0 ? Math.max(s, stageScale()) : stageScale();
+}
 
 /** Shrink a zone rect for display: more at the work area edges, less between zones. */
 export function insetRect(r, workArea, scale = 1) {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: 2026 Jire
 //
-// Windows 11's "snap bar": hold a dragged window still near the top of a
-// screen and a strip peeks down from the top centre. Drag onto it and it
-// opens into the snap layouts; hover a zone to preview it full size, drop to
-// snap. Until it shows, the whole top edge maximizes, so flicking a window
-// straight to the top centre still maximizes it.
+// Windows 11's "snap bar": drag a window near the top centre of a screen and a
+// strip peeks down; touch the top edge within its width and it opens into the
+// snap layouts; hover a zone to preview it full size, drop to snap. The rest
+// of the top edge (outside the bar's width) maximizes. An optional delay
+// (snap-bar-delay-ms) makes the bar wait for the pointer to rest first.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -16,7 +16,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Acrylic} from './acrylic.js';
 import {styleVariant} from './compat.js';
 import * as G from './geometry.js';
+import * as Layouts from './layouts.js';
 import {LayoutPicker} from './layoutPicker.js';
+import {monitorScale} from './preview.js';
 
 const PEEK = 10; // px of the collapsed bar showing below the top edge
 const OPEN_TOP = 10; // gap above the open bar
@@ -25,10 +27,9 @@ const SLIDE_MS = 220;
 // The open bar stays open while the pointer is this close to it.
 const KEEP_SIDE = 28;
 const KEEP_BELOW = 64;
-// The bar shows once the pointer has rested near the top this long. Moving
-// more than REST_SLOP (logical px) starts the wait over, so a window carried
-// to the top, however slowly, maximizes as usual.
-const REST_MS = 450;
+// With snap-bar-delay-ms > 0 the bar shows once the pointer has rested near
+// the top that long (default 0: it shows as soon as the pointer is in the top
+// centre). Moving more than REST_SLOP (logical px) starts the wait over.
 const REST_SLOP = 10;
 
 export class SnapBar {
@@ -47,6 +48,8 @@ export class SnapBar {
         this._revealed = false; // shown during this visit to the top
         this._rest = null; // {x, y, since}: where and when the pointer came to rest
         this._restTimer = 0;
+        this._scaleUsed = 1;
+        this._layoutsKey = '';
     }
 
     destroy() {
@@ -63,8 +66,13 @@ export class SnapBar {
         }
     }
 
+    _delay() {
+        const ms = this._ext.settings.get_int('snap-bar-delay-ms');
+        return Math.max(0, Math.min(ms, 2000));
+    }
+
     /** Has the pointer rested at (x, y) long enough? Checks again when it would have. */
-    _rested(x, y) {
+    _rested(x, y, delay) {
         const now = GLib.get_monotonic_time() / 1000;
         const slop = REST_SLOP * this._scale();
         const r = this._rest;
@@ -73,14 +81,14 @@ export class SnapBar {
             if (this._restTimer)
                 GLib.source_remove(this._restTimer);
             // The pointer may not move again: look again once the wait is over.
-            this._restTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, REST_MS, () => {
+            this._restTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
                 this._restTimer = 0;
                 this._controller.refresh();
                 return GLib.SOURCE_REMOVE;
             });
             return false;
         }
-        return now - r.since >= REST_MS;
+        return now - r.since >= delay;
     }
 
     updateColors() {
@@ -89,15 +97,21 @@ export class SnapBar {
     }
 
     _scale() {
-        return St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        return monitorScale(this._monitor >= 0 ? this._monitor : global.display.get_current_monitor());
+    }
+
+    _layoutsFor(wa) {
+        return Layouts.effectiveLayouts?.(wa, this._ext.settings) ?? G.layoutsFor(wa);
     }
 
     _build(monitor) {
         this._destroyActor();
         this._monitor = monitor;
         const wa = this._ext.snapper.workArea(monitor);
-        const layouts = G.layoutsFor(wa);
+        const layouts = this._layoutsFor(wa);
+        this._layoutsKey = JSON.stringify([wa, layouts]);
         const s = this._scale();
+        this._scaleUsed = s;
 
         // The bar slides out from behind the top edge of its screen. Clip it
         // to that screen, so none of it shows on a screen above this one.
@@ -213,9 +227,15 @@ export class SnapBar {
         const mon = Main.layoutManager.monitors[monitor];
         if (!mon)
             return null;
-        const s = this._scale();
-        if (monitor !== this._monitor || !G.rectsEqual(this._monitorRect, mon)) {
-            this._forgetRest();
+        const s = monitorScale(monitor);
+        // (Re)build for this monitor: it changed, its geometry or scale
+        // changed, or the layouts did (custom templates edited meanwhile).
+        const wa = this._ext.snapper.workArea(monitor);
+        const key = JSON.stringify([wa, this._layoutsFor(wa)]);
+        if (monitor !== this._monitor || !G.rectsEqual(this._monitorRect, mon) ||
+            s !== this._scaleUsed || key !== this._layoutsKey) {
+            if (this._state !== 'open' || monitor !== this._monitor)
+                this._forgetRest();
             this._build(monitor);
         }
 
@@ -248,10 +268,18 @@ export class SnapBar {
             this._setState('hidden');
             return null;
         }
-        if (!this._revealed) {
-            if (!this._rested(x, y))
-                return null;
-            this._revealed = true;
+        const delay = this._delay();
+        if (delay > 0) {
+            if (!this._revealed) {
+                if (!this._rested(x, y, delay))
+                    return null;
+                this._revealed = true;
+            }
+        } else if (!inSpan) {
+            // No wait: the bar only shows in the top centre, so the rest of
+            // the top edge stays a plain maximize.
+            this._setState('hidden');
+            return null;
         }
         // Touching the top edge on the bar opens it.
         if (inSpan && y <= mon.y + Math.max(PEEK + 14, 24) * s) {
