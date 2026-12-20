@@ -20,30 +20,16 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import * as Compat from './compat.js';
+import {edgeName} from './dragMath.js';
 import * as G from './geometry.js';
-import {SnapPreview, insetRect} from './preview.js';
+import {SnapPreview, insetRect, monitorScale} from './preview.js';
 import {SnapBar} from './snapBar.js';
 import {isSnappable} from './snapper.js';
-
-// With "snap before reaching the edge" on, this close (logical px) counts.
-const EDGE_NEAR = 32;
-// With it off the pointer has to touch the edge, except on an edge shared
-// with another monitor, where it can't stop: allow this much there.
-const EDGE_SHARED = 8;
-// Corner zones reach this far along each edge (fraction of the monitor's
-// shorter side, clamped).
-const CORNER_FRACTION = 0.12;
-const CORNER_MIN = 72;
-const CORNER_MAX = 240;
 
 const MOVE_OPS = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED].filter(op => op !== undefined);
 
 export function isMouseMove(op) {
     return MOVE_OPS.includes(op);
-}
-
-function scaleFactor() {
-    return St.ThemeContext.get_for_stage(global.stage).scale_factor;
 }
 
 function pointer() {
@@ -60,24 +46,6 @@ export function monitorAt(x, y) {
 function monitorRect(index) {
     const m = Main.layoutManager.monitors[index];
     return m ? G.rect(m.x, m.y, m.width, m.height) : null;
-}
-
-/** Is this point of a monitor's edge shared with another monitor? */
-function sharedEdge(index, side, x, y) {
-    const mon = monitorRect(index);
-    for (const [i, m] of Main.layoutManager.monitors.entries()) {
-        if (i === index)
-            continue;
-        if (side === 'left' && m.x + m.width === mon.x && y >= m.y && y < m.y + m.height)
-            return true;
-        if (side === 'right' && m.x === mon.x + mon.width && y >= m.y && y < m.y + m.height)
-            return true;
-        if (side === 'top' && m.y + m.height === mon.y && x >= m.x && x < m.x + m.width)
-            return true;
-        if (side === 'bottom' && m.y === mon.y + mon.height && x >= m.x && x < m.x + m.width)
-            return true;
-    }
-    return false;
 }
 
 class DragSession {
@@ -268,7 +236,7 @@ export class DragController {
             return;
         const p = pointer();
         if (!session.armed) {
-            const threshold = St.Settings.get().drag_threshold * scaleFactor();
+            const threshold = St.Settings.get().drag_threshold * monitorScale(monitorAt(p.x, p.y));
             if (Math.hypot(p.x - session.startX, p.y - session.startY) < threshold)
                 return;
             session.armed = true;
@@ -286,7 +254,7 @@ export class DragController {
         if (barTarget?.zone)
             target = {kind: 'layout', ...barTarget};
         else
-            target = this._edgeTarget(p.x, p.y, monitor, mon, !barTarget?.blocksTop);
+            target = this._edgeTarget(p.x, p.y, monitor, !barTarget?.blocksTop);
 
         session.target = target;
         if (!target) {
@@ -295,46 +263,16 @@ export class DragController {
         }
         const wa = this._ext.snapper.workArea(target.monitor, session.win);
         const rect = G.zoneToRect(target.zone, wa, this._ext.snapper.gap);
-        this.preview.open(session.win, insetRect(rect, wa, scaleFactor()), [p.x, p.y]);
+        this.preview.open(session.win, insetRect(rect, wa, monitorScale(target.monitor)), [p.x, p.y]);
     }
 
-    _edgeTarget(x, y, monitor, mon, allowTop) {
-        const s = scaleFactor();
-        const near = this._ext.settings.get_boolean('snap-before-edge');
-        const side = name => {
-            if (near)
-                return EDGE_NEAR * s;
-            return sharedEdge(monitor, name, x, y) ? EDGE_SHARED * s : 0;
-        };
-        const short = Math.min(mon.width, mon.height);
-        const corner = Math.min(Math.max(short * CORNER_FRACTION, CORNER_MIN * s), CORNER_MAX * s);
-
-        // Different distances per side: hit-test each edge separately.
-        const edges = {
-            left: x <= mon.x + side('left'),
-            right: x >= mon.x + mon.width - 1 - side('right'),
-            top: y <= mon.y + side('top'),
-            bottom: y >= mon.y + mon.height - 1 - side('bottom'),
-        };
-        const nearTop = y <= mon.y + corner, nearBottom = y >= mon.y + mon.height - 1 - corner;
-        const nearLeft = x <= mon.x + corner, nearRight = x >= mon.x + mon.width - 1 - corner;
-
-        let name = null;
-        if ((edges.left && nearTop) || (edges.top && nearLeft))
-            name = 'top-left';
-        else if ((edges.right && nearTop) || (edges.top && nearRight))
-            name = 'top-right';
-        else if ((edges.left && nearBottom) || (edges.bottom && nearLeft))
-            name = 'bottom-left';
-        else if ((edges.right && nearBottom) || (edges.bottom && nearRight))
-            name = 'bottom-right';
-        else if (edges.left)
-            name = 'left';
-        else if (edges.right)
-            name = 'right';
-        else if (edges.top && allowTop)
-            name = 'maximize';
-
+    _edgeTarget(x, y, monitor, allowTop) {
+        const monitors = Main.layoutManager.monitors;
+        const name = edgeName(monitors, monitor, x, y, {
+            near: this._ext.settings.get_boolean('snap-before-edge'),
+            scale: monitorScale(monitor),
+            allowTop,
+        });
         if (!name)
             return null;
         if (name === 'maximize' && !this._session.win.can_maximize())
