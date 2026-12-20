@@ -69,9 +69,6 @@ distribuye bajo GPL-3.0-only). Decisión en
 ### Known issues
 
 - Sin release publicada ni tag `v2.0.0`.
-- `snapassist layouts add/import` acepta plantillas que no cubren el 100 % del
-  área, que la extensión después descarta.
-- Falta la cabecera SPDX en `extension/confirm.js` y en cuatro pruebas.
 - Lista de lo no probado: [`docs/STATUS.md`](docs/STATUS.md#no-verificado).
 
 ## [2.0.0-dev] - Desarrollo previo con daemon Python (nunca publicado)

@@ -29,13 +29,9 @@ compromiso en [`docs/FUTURE.md`](docs/FUTURE.md).
 3. **Probar en sesión real**: lo listado como no verificado en
    [`docs/STATUS.md`](docs/STATUS.md) (Esc/botón en arrastres, `resize.js`,
    otras terminales, uso prolongado).
-4. **Alinear la validación de plantillas** entre la CLI y la extensión (la
-   extensión exige cobertura total del área; la CLI no).
-5. **Cabeceras SPDX** en `extension/confirm.js` y en las pruebas que no las
-   tienen.
-6. **Escala fraccional**: probar en pantallas reales (125 %/150 %) y corregir.
-7. **Linters**: ejecutar `eslint` y `shellcheck` y corregir lo que reporten.
-8. **Más versiones de GNOME (47–51)**: `compat.js` ya contempla diferencias
+4. **Escala fraccional**: probar en pantallas reales (125 %/150 %) y corregir.
+5. **Linters**: ejecutar `eslint` y `shellcheck` y corregir lo que reporten.
+6. **Más versiones de GNOME (47–51)**: `compat.js` ya contempla diferencias
    conocidas; cada versión se añade a `metadata.json` solo **después de
    probarla**.
 

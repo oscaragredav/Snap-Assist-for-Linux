@@ -314,12 +314,12 @@ def custom():
     except Exception: data = []
     return data if isinstance(data, list) else []
 
-ID_RE = re.compile(r"^custom:[a-z0-9._-]+$")
+ID_RE = re.compile(r"^custom:[a-z0-9][a-z0-9._-]{0,63}$")
 def validate(layout):
     if not isinstance(layout, dict): return "no es un objeto"
     lid = layout.get("id")
-    if not isinstance(lid, str) or not ID_RE.match(lid): return "id inválido (debe ser custom:[a-z0-9._-]+): %r" % (lid,)
-    if not isinstance(layout.get("name", ""), str): return "name debe ser texto"
+    if not isinstance(lid, str) or not ID_RE.match(lid): return "id inválido (debe ser custom:[a-z0-9][a-z0-9._-]{0,63}): %r" % (lid,)
+    if not isinstance(layout.get("name", ""), str) or not layout.get("name", "x").strip(): return "name debe ser texto no vacío"
     zones = layout.get("zones")
     if not isinstance(zones, list) or not 1 <= len(zones) <= 10: return "%s: se requieren de 1 a 10 zonas" % lid
     rects = []
@@ -329,6 +329,8 @@ def validate(layout):
         if x < -EPS or y < -EPS or w <= EPS or h <= EPS or x + w > 1 + EPS or y + h > 1 + EPS:
             return "%s: zona %d fuera de [0,1] o de tamaño nulo" % (lid, i + 1)
         rects.append((x, y, w, h))
+    if abs(sum(w * h for _, _, w, h in rects) - 1) > 1e-4:
+        return "%s: las zonas deben cubrir el 100%% del área (sin huecos); cubren %.1f%%" % (lid, 100 * sum(w * h for _, _, w, h in rects))
     for i in range(len(rects)):
         for j in range(i + 1, len(rects)):
             a, b = rects[i], rects[j]

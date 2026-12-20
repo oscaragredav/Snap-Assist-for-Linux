@@ -80,15 +80,7 @@ probado en una sesión real del usuario.
 
 ## Problemas conocidos
 
-- **CLI y extensión discrepan al validar plantillas**: la extensión exige que
-  las zonas cubran el 100 % del área; `snapassist layouts add/import` no lo
-  exige, así que puede guardar una plantilla que luego no se muestra
-  ([`configuration.md`](configuration.md#reglas-que-aplica-la-extensión)).
-- Faltan cabeceras SPDX en `extension/confirm.js` y en cuatro pruebas
-  (ver [`../NOTICE.md`](../NOTICE.md)).
-- `NOTICE.md` cae bajo la regla `*.md` del `.gitignore` (solo se permiten los
-  `.md` de una lista blanca); se añadió con `git add -f`. Una futura edición de
-  `.gitignore` con `!NOTICE.md` lo haría innecesario.
+Ninguno abierto que se conozca; lo no probado está en la sección anterior.
 
 ## Pendiente inmediato
 

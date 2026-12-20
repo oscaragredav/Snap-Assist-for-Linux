@@ -33,11 +33,7 @@ en cada archivo derivado su cabecera original.
   `eslint.config.js`, `tests/geometry.test.js`).
 - Archivos nuevos de este proyecto: `SPDX-License-Identifier: GPL-3.0-only`
   (hoy, `scripts/headless-shell.sh`).
-- Archivos **sin cabecera SPDX** en este momento: `extension/confirm.js` y las
-  pruebas `tests/confirm.test.js`, `tests/dragsnap.test.js`,
-  `tests/layouts.test.js`, `tests/migrate.test.js`. Añadirles cabecera es una
-  tarea pendiente (ver [`ROADMAP.md`](ROADMAP.md)); hasta entonces quedan
-  cubiertos por la licencia del conjunto (GPL-3.0-only).
+- Todos los archivos de código y pruebas llevan cabecera SPDX.
 
 ## Código histórico
 

@@ -118,13 +118,8 @@ plantillas que no cumplan:
 - Las zonas deben **cubrir toda el área** (suma de áreas = 1).
 - Las integradas no se redefinen: se ocultan (`disabled-layouts`) o se duplican.
 
-> **Discrepancia conocida.** La CLI (`snapassist layouts add/import`) valida
-> rango, número de zonas y solapes, pero **no exige que las zonas cubran toda el
-> área**; una plantilla que no la cubra se guardará pero la extensión no la
-> mostrará. Hasta que se alinee, cubre siempre el 100 % (usa `--columns` o
-> `--rows`, que lo garantizan). Además, la CLI acepta ids
-> `custom:[a-z0-9._-]+` sin límite de longitud ni la restricción del primer
-> carácter.
+> La CLI aplica las mismas reglas que la extensión (cobertura total del área,
+> sin solapes, 1–10 zonas, id `custom:[a-z0-9][a-z0-9._-]{0,63}`, nombre no vacío).
 
 ### Ids antiguos
 

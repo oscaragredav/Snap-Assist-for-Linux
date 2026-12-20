@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-FileCopyrightText: 2026 SnapAssist contributors
+
 import {edgeName, sharedEdge} from '../extension/dragMath.js';
 
 function assert(c, m) {

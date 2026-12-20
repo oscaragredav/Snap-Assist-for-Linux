@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-FileCopyrightText: 2026 SnapAssist contributors
+
 import {convertLegacyDocument, convertLegacyShortcut} from '../extension/migrate.js';
 
 const eq = (a, b, msg) => {

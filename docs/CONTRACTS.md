@@ -44,8 +44,7 @@ valores por defecto de los atajos son: `show-snap-layouts` = `<Super>z`,
 - Un id personalizado válido cumple `^custom:[a-z0-9][a-z0-9._-]{0,63}$`.
 - La CLI y la extensión deben ver las mismas plantillas: la CLI lee los
   integrados del `layouts.js` instalado (con lista de respaldo en el propio
-  script). **Discrepancia abierta**: la extensión exige que las zonas cubran el
-  100 % del área y la CLI no (ver [`configuration.md`](configuration.md)).
+  script) y valida con las mismas reglas que la extensión.
 
 ## Plantillas efectivas
 
