@@ -22,7 +22,6 @@ import * as Compat from './compat.js';
 import {Acrylic} from './acrylic.js';
 import * as G from './geometry.js';
 import {insetRect} from './preview.js';
-import {monitorAt} from './dragSnap.js';
 
 const DIR_W = 0x1000, DIR_E = 0x2000, DIR_S = 0x4000, DIR_N = 0x8000;
 const KEYBOARD = 0x100;
@@ -79,17 +78,27 @@ class Veil {
         this.actor.set_size(rect.width, rect.height);
     }
 
-    dismiss() {
+    dismiss(onGone = null) {
+        if (!this.actor)
+            return;
+        this._onGone = onGone;
         this._ext.motion.ease(this.actor, {
             opacity: 0,
             duration: VEIL_FADE_MS,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onStopped: () => this.actor.destroy(),
+            onStopped: () => this.destroy(),
         });
     }
 
     destroy() {
-        this.actor.destroy();
+        const actor = this.actor;
+        if (!actor)
+            return;
+        this.actor = null;
+        actor.remove_all_transitions();
+        actor.destroy();
+        this._onGone?.(this);
+        this._onGone = null;
     }
 }
 
@@ -97,7 +106,8 @@ export class ResizeController {
     constructor(ext) {
         this._ext = ext;
         this._session = null;
-        this._lingering = new Set();
+        this._lingering = new Set(); // timeout ids waiting to dismiss veils
+        this._fading = new Set(); // veils fading out
         global.display.connectObject(
             'grab-op-begin', (d, win, op) => this._onGrabBegin(win, op),
             'grab-op-end', (d, win, op) => this._onGrabEnd(win, op),
@@ -109,6 +119,9 @@ export class ResizeController {
         for (const id of this._lingering)
             GLib.source_remove(id);
         this._lingering.clear();
+        for (const veil of [...this._fading])
+            veil.destroy();
+        this._fading.clear();
         global.display.disconnectObject(this);
     }
 
@@ -286,10 +299,12 @@ export class ResizeController {
         const veils = [...s.veils.values()];
         if (!veils.length)
             return;
+        for (const veil of veils)
+            this._fading.add(veil);
         const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, VEIL_LINGER_MS, () => {
             this._lingering.delete(id);
             for (const veil of veils)
-                veil.dismiss();
+                veil.dismiss(v => this._fading.delete(v));
             return GLib.SOURCE_REMOVE;
         });
         this._lingering.add(id);
@@ -308,12 +323,17 @@ export class ResizeController {
         if (!s || s.kind !== 'vertical')
             return;
         const [x, y] = global.get_pointer();
-        const monitor = monitorAt(x, y);
+        // The window's own monitor: its full-height rect must be on the
+        // screen it is on, whatever resolution or scale the neighbours have.
+        const monitor = s.win.get_monitor();
         const m = Main.layoutManager.monitors[monitor];
+        if (!m)
+            return;
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const edge = 4 * scale;
-        const hit = ((s.op & DIR_N) && y <= m.y + edge) ||
-            ((s.op & DIR_S) && y >= m.y + m.height - 1 - edge);
+        const edge = 4; // logical px: the pointer can't go further than the monitor edge
+        const hit = x >= m.x && x < m.x + m.width &&
+            (((s.op & DIR_N) && y <= m.y + edge) ||
+            ((s.op & DIR_S) && y >= m.y + m.height - 1 - edge));
         const preview = this._ext.drag?.preview;
         if (hit) {
             const wa = this._ext.snapper.workArea(monitor, s.win);

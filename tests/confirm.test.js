@@ -79,4 +79,42 @@ const minSizeResult = confirmation.observe(sample(minSizeSample), 100);
 assert(minSizeResult.status === 'confirmed', 'min-size sample must confirm after stability');
 assert(minSizeResult.constraint === 'minimum-size', 'min-size sample must be classified as minimum-size');
 
+// Terminal con retícula de caracteres (celda 9x18) en una zona de 960x1056:
+// queda 3 px / 6 px corta y debe aceptarse sin reintentos tras dos muestras.
+const cell = {x: target.x, y: target.y, width: 954, height: 1050};
+confirmation = machine();
+assert(confirmation.observe(sample(cell), 50).action === ConfirmationAction.WAIT,
+    'terminal grid accepted after a single sample');
+const cellResult = confirmation.observe(sample(cell), 100);
+assert(cellResult.status === 'confirmed' && cellResult.constraint === 'size-increments',
+    'terminal grid not accepted as size-increments');
+assert(confirmation.attempts === 1, 'terminal grid must not trigger a retry');
+
+// La app salta de la geometría anterior a la retícula: se reintenta una vez y
+// se acepta lo estable.
+confirmation = machine();
+assert(confirmation.observe(sample(originalRect), 50).action === ConfirmationAction.RETRY,
+    'bounce to previous geometry must retry');
+confirmation.observe(sample(cell), 100);
+assert(confirmation.observe(sample(cell), 150).status === 'confirmed',
+    'grid after retry not accepted');
+assert(confirmation.attempts === 2, 'exactly one retry expected');
+
+// Una muestra inestable (aún cambiando) no confirma.
+confirmation = machine();
+confirmation.observe(sample({...cell, width: 900}), 50);
+assert(confirmation.observe(sample(cell), 100).action === ConfirmationAction.WAIT,
+    'changing geometry confirmed');
+
+// Tras cancelar no se puede observar.
+confirmation = machine();
+confirmation.cancel();
+let threw = false;
+try {
+    confirmation.observe(sample(target), 10);
+} catch {
+    threw = true;
+}
+assert(threw, 'observe after cancel must throw');
+
 print('GNOME move-resize confirmation tests passed');

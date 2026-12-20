@@ -22,6 +22,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import * as Compat from './compat.js';
 import * as G from './geometry.js';
+import {ConfirmationAction, MoveResizeConfirmation} from './confirm.js';
 
 // Geometry differences up to this many pixels still count as "in the zone"
 // (apps with size increments, such as terminals, rarely land exactly).
@@ -32,6 +33,10 @@ const SETTLE_MS = 1500;
 // Smallest fraction of the work area a "snap fill" may shrink a zone to.
 const MIN_FILL_FRACTION = 0.15;
 const EPS = 1e-3;
+// How often (ms) and for how long a placement is observed before accepting
+// whatever size the app settled on (see confirmPlacement).
+const SAMPLE_MS = 50;
+const CONFIRM_TIMEOUT_MS = 1200;
 
 function frameOf(win) {
     return G.rectFromMtk(win.get_frame_rect());
@@ -87,6 +92,9 @@ export class Snapper {
         this._watched = new Set();
         this._busy = 0;
         this._reflowId = 0;
+        this._groupSeq = 0;
+        // win → {cancel()} for placements being confirmed.
+        this._confirming = new Map();
 
         global.display.connectObject(
             'window-created', (d, win) => this._watch(win),
@@ -103,6 +111,9 @@ export class Snapper {
             GLib.source_remove(this._reflowId);
             this._reflowId = 0;
         }
+        for (const c of [...this._confirming.values()])
+            c.cancel();
+        this._confirming.clear();
         global.display.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         for (const win of this._watched) {
@@ -324,6 +335,7 @@ export class Snapper {
         record.rect = rect;
         record.pendingUntil = GLib.get_monotonic_time() + SETTLE_MS * 1000;
         const wanted = this._tiledFlags(win, record.zone);
+        const originalRect = frameOf(win);
         const run = () => {
             this._busy++;
             try {
@@ -342,6 +354,135 @@ export class Snapper {
             this._ext.morphs.run(win, run, wanted ? null : rect);
         else
             run();
+        this._confirmAndFit(win, record, rect, {originalRect, expectedFlags: wanted});
+    }
+
+    /**
+     * After placing a window, wait for the app to settle and make sure it
+     * ends up inside its zone: terminals (and anything with size increments)
+     * land a few pixels short, apps with a minimum size land larger than the
+     * zone. Either way the result is adopted as the window's snapped
+     * geometry (so it isn't taken for "moved away") and kept inside the work
+     * area so it never spills over neighbouring zones.
+     */
+    _confirmAndFit(win, record, rect, opts) {
+        this.confirmPlacement(win, rect, {...opts, monitor: record.monitor}).then(result => {
+            if (result.status === 'cancelled' || result.status === 'window-gone')
+                return;
+            if (this._records.get(win) !== record || !result.observed)
+                return;
+            const fitted = this._fitInside(win, record, result.observed, rect);
+            if (!G.rectsEqual(fitted, result.observed, 0)) {
+                this._busy++;
+                try {
+                    win.move_resize_frame(false, fitted.x, fitted.y, fitted.width, fitted.height);
+                } finally {
+                    this._busy--;
+                }
+            }
+            record.rect = fitted;
+            record.pendingUntil = 0;
+            this._ext.log(`placed "${win.get_title()}": ${result.status}${result.constraint ? ` (${result.constraint})` : ''}`);
+        }).catch(e => logError(e, '[snapassist] confirmPlacement'));
+    }
+
+    /**
+     * Keep a window that didn't fit its zone (minimum size) inside the work
+     * area, centred on the zone, instead of letting it cover its neighbours
+     * more than necessary. Windows smaller than the zone (grid sizes) stay
+     * where the app put them, anchored at the zone's origin.
+     */
+    _fitInside(win, record, observed, target) {
+        if (Compat.maximizeFlags(win) !== 0 && observed.width <= target.width + TOLERANCE &&
+            observed.height <= target.height + TOLERANCE)
+            return observed;
+        const wa = this.workArea(record.monitor, win);
+        const r = {...observed};
+        r.width = Math.min(r.width, wa.width);
+        r.height = Math.min(r.height, wa.height);
+        if (observed.width > target.width + TOLERANCE)
+            r.x = target.x + Math.round((target.width - r.width) / 2);
+        if (observed.height > target.height + TOLERANCE)
+            r.y = target.y + Math.round((target.height - r.height) / 2);
+        r.x = Math.min(Math.max(r.x, wa.x), wa.x + wa.width - r.width);
+        r.y = Math.min(Math.max(r.y, wa.y), wa.y + wa.height - r.height);
+        return G.rect(r.x, r.y, r.width, r.height);
+    }
+
+    /**
+     * Observe a window after placing it at `rect` until the app settles.
+     * Two equal consecutive samples are required; if the app bounced back to
+     * its previous geometry the request is repeated once; a size that
+     * differs by the app's size increments (terminals) or minimum size is
+     * accepted as is.
+     *
+     * Resolves to {status, constraint, observed}: status is 'confirmed',
+     * 'constraint-rejected', 'window-gone' or 'cancelled'.
+     */
+    confirmPlacement(win, rect, {originalRect = null, monitor = -1, expectedFlags = 0} = {}) {
+        this._confirming.get(win)?.cancel();
+        return new Promise(resolve => {
+            const confirmation = new MoveResizeConfirmation({
+                target: rect,
+                originalRect: originalRect ?? frameOf(win),
+                targetMonitor: monitor,
+                timeoutMs: CONFIRM_TIMEOUT_MS,
+            });
+            const started = GLib.get_monotonic_time();
+            let sourceId = 0;
+            let observed = null;
+            const done = (status, constraint = null) => {
+                if (sourceId) {
+                    GLib.source_remove(sourceId);
+                    sourceId = 0;
+                }
+                if (this._confirming.get(win) === handle)
+                    this._confirming.delete(win);
+                resolve({status, constraint, observed});
+            };
+            const handle = {
+                cancel: () => {
+                    if (!confirmation.finished)
+                        confirmation.cancel();
+                    done('cancelled');
+                },
+            };
+            this._confirming.set(win, handle);
+
+            const tick = () => {
+                if (!win.get_compositor_private()) {
+                    confirmation.cancel();
+                    done('window-gone');
+                    return GLib.SOURCE_REMOVE;
+                }
+                const flags = Compat.maximizeFlags(win);
+                // Maximize directions we asked for (tiled look) are expected.
+                const extra = flags & ~expectedFlags;
+                observed = frameOf(win);
+                const step = confirmation.observe({
+                    geometry: observed,
+                    monitor: win.get_monitor(),
+                    maximizedHorizontally: (extra & Meta.MaximizeFlags.HORIZONTAL) !== 0,
+                    maximizedVertically: (extra & Meta.MaximizeFlags.VERTICAL) !== 0,
+                    tiled: false,
+                    windowGone: false,
+                }, (GLib.get_monotonic_time() - started) / 1000);
+                if (step.action === ConfirmationAction.RETRY) {
+                    this._busy++;
+                    try {
+                        win.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);
+                    } finally {
+                        this._busy--;
+                    }
+                } else if (step.action === ConfirmationAction.FINISH) {
+                    sourceId = 0;
+                    done(step.status, step.constraint);
+                    return GLib.SOURCE_REMOVE;
+                }
+                return GLib.SOURCE_CONTINUE;
+            };
+            sourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SAMPLE_MS, tick);
+        });
     }
 
     /** Re-apply a record's zone (after the work area changed, etc.). */
@@ -402,24 +543,65 @@ export class Snapper {
 
     // -- Groups --------------------------------------------------------------
 
-    /** Windows snapped together (via Snap Assist or a layout) form a group. */
+    /**
+     * Windows snapped together (via Snap Assist or a layout) form a group.
+     * A group needs two members: fewer dissolves it.
+     */
     joinGroup(records) {
-        const group = new Set();
-        for (const r of records) {
+        const members = records.filter(r => this._records.get(r.win) === r);
+        for (const r of members)
             this._leaveGroup(r);
+        if (members.length < 2)
+            return null;
+        const group = new Set(members);
+        group.id = ++this._groupSeq;
+        for (const r of members)
             r.group = group;
-            group.add(r);
-        }
         return group;
     }
 
+    /** {id, records} of the group a window belongs to, or null. */
+    groupFor(win) {
+        const group = this._records.get(win)?.group;
+        if (!group)
+            return null;
+        return {id: group.id, records: [...group]};
+    }
+
+    /**
+     * Bring every window of `win`'s group to the front, in zone order
+     * (top-left first), with `win` last so it keeps the focus.
+     */
+    focusGroup(win) {
+        const group = this.groupFor(win);
+        if (!group)
+            return false;
+        const workspace = global.workspace_manager.get_active_workspace();
+        const order = (a, b) => (Math.abs(a.zone.y - b.zone.y) > EPS ? a.zone.y - b.zone.y : a.zone.x - b.zone.x);
+        const others = group.records.filter(r => r.win !== win).sort(order);
+        for (const r of others) {
+            if (!r.win.located_on_workspace(workspace))
+                continue;
+            if (r.win.minimized)
+                r.win.unminimize();
+            r.win.raise();
+        }
+        win.raise();
+        win.activate(global.get_current_time());
+        return true;
+    }
+
     _leaveGroup(record) {
-        if (!record.group)
+        const group = record.group;
+        if (!group)
             return;
-        record.group.delete(record);
-        if (record.group.size === 1)
-            [...record.group][0].group = null;
+        group.delete(record);
         record.group = null;
+        if (group.size < 2) {
+            for (const last of group)
+                last.group = null;
+            group.clear();
+        }
     }
 
     // -- Snap fill -----------------------------------------------------------

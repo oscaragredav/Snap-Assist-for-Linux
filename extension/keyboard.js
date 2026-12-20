@@ -112,6 +112,9 @@ export class KeyboardController {
             () => this._halfVertical(global.display.focus_window, 'top'));
         Main.wm.addKeybinding('snap-bottom-half', ext.settings, flags, modes,
             () => this._halfVertical(global.display.focus_window, 'bottom'));
+        // Super+Alt+Tab: bring the active window's whole snap group forward.
+        Main.wm.addKeybinding('focus-group', ext.settings, Meta.KeyBindingFlags.NONE, modes,
+            () => this._focusGroup());
     }
 
     destroy() {
@@ -120,6 +123,7 @@ export class KeyboardController {
         Main.wm.removeKeybinding('show-snap-layouts');
         Main.wm.removeKeybinding('snap-top-half');
         Main.wm.removeKeybinding('snap-bottom-half');
+        Main.wm.removeKeybinding('focus-group');
         this._restoreBuiltins();
         this._restoreShellKeys();
         this._shellKeys = null;
@@ -387,6 +391,15 @@ export class KeyboardController {
         rect.x = Math.min(Math.max(rect.x, wa.x), wa.x + wa.width - rect.width);
         rect.y = Math.min(Math.max(rect.y, wa.y), wa.y + wa.height - rect.height);
         snapper.unsnap(win, {rect});
+    }
+
+    _focusGroup() {
+        const win = global.display.focus_window;
+        if (!win || Main.overview.visible)
+            return;
+        this._ext.dismissUi();
+        if (!this._ext.snapper.focusGroup(win))
+            this._ext.log('focus-group: the active window is not in a group');
     }
 
     _halfVertical(win, which) {
