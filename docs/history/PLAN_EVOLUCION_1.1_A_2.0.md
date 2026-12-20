@@ -1,3 +1,11 @@
+> **OBSOLETO — documento histórico.** Este plan describe la evolución de la 1.1
+> a una 2.0 basada en un daemon Python con extensión GNOME por D-Bus, canales
+> stable/test y puertas de validación U0–U8. Esa arquitectura se abandonó:
+> SnapAssist 2.0 es solo una extensión de GNOME Shell en GJS
+> ([ADR 0002](../adr/0002-solo-extension.md)). Para el estado real véase
+> [`../STATUS.md`](../STATUS.md) y para lo que viene, [`../../ROADMAP.md`](../../ROADMAP.md).
+> Se conserva únicamente como registro; sus rutas y comandos ya no existen.
+
 # Plan de implementación: SnapAssist 1.1.0 → 2.0.0
 
 Este documento fija la ruta acordada. **1.1.0** es el punto estable y
@@ -6,8 +14,8 @@ recuperable de X11; las etapas posteriores son prereleases de 2.0.
 > **Estado a 2026-12-20 (`dev`, `2.0.0.dev0`):** las etapas técnicas de este
 > plan (alpha.1 a beta.1 y gran parte de rc.1) están implementadas en el árbol
 > de desarrollo, pero no se ha creado ningún tag ni se ha archivado evidencia
-> de las puertas manuales. Véase [`docs/STATUS.md`](docs/STATUS.md) y
-> [`ROADMAP.md`](ROADMAP.md). El plan se conserva como registro de decisiones;
+> de las puertas manuales. Véase [`docs/STATUS.md`](../STATUS.md) y
+> [`ROADMAP.md`](../../ROADMAP.md). El plan se conserva como registro de decisiones;
 > las secciones «Después de 2.0» siguen sin iniciarse.
 
 ## Decisiones de arquitectura

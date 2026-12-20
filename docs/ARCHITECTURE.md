@@ -1,234 +1,253 @@
-# Arquitectura
+# Arquitectura de SnapAssist 2.0
 
-Este documento describe cómo está construido SnapAssist en el árbol `dev`
-(`2.0.0.dev0`). Para la ubicación de cada archivo véase
-[`CODE_MAP.md`](CODE_MAP.md); para lo que está verificado,
-[`STATUS.md`](STATUS.md).
+SnapAssist 2.0 es **una única extensión de GNOME Shell 46 escrita en GJS**
+(módulos ES). Todo el código vive en `extension/` y se ejecuta dentro del
+proceso de `gnome-shell`; no hay daemon, ni D-Bus propio, ni servicio systemd,
+ni canales stable/test. La decisión está en
+[`adr/0002-solo-extension.md`](adr/0002-solo-extension.md). El código es
+una adaptación del proyecto *window-snapping* de Jire (ver
+[`../NOTICE.md`](../NOTICE.md)).
 
-## Principios
-
-Las decisiones vienen de [`PLAN_EVOLUCION_1.1_A_2.0.md`](../PLAN_EVOLUCION_1.1_A_2.0.md)
-y del [ADR 0001](adr/0001-gnome-mutter-spike.md):
-
-- **Dos runtimes, un dominio.** Layouts, configuración, selección de zonas,
-  grupos y transacciones se mantienen en Python. La plataforma (X11 o GNOME)
-  solo aporta ventanas, eventos, atajos y presentación.
-- **Handles opacos.** El core 2.x nunca interpreta IDs nativos de X11 o Mutter
-  (`mutter:<id>`, `monitor:<n>`, `workspace:<n>`).
-- **Un único dueño del estado.** `State` / `NativeState` pertenecen a un solo
-  hilo (`bind_to_current_thread`); no se usan locks. Cruzar de hilo requiere
-  una cola.
-- **Coordenadas lógicas.** `LogicalRect` usa píxeles lógicos; cada monitor
-  expone geometría, área de trabajo y escala.
-- **Operaciones idempotentes e identificadas** entre el daemon y GNOME Shell.
-- **Fallar sin dejar residuos:** cada flujo guarda un snapshot del estado y
-  revierte si una operación se rechaza de forma no recuperable.
+Para el mapa archivo por archivo, véase [`CODE_MAP.md`](CODE_MAP.md); para los
+contratos entre módulos, [`CONTRACTS.md`](CONTRACTS.md).
 
 ## Vista general
 
 ```
-                    ┌────────────────────────── Sesión de usuario (systemd --user) ─────────────────────────┐
-                    │                                                                                         │
- Runtime X11        │  snapassist.main ──► Daemon (select X11 + colas) ──► SnapFlow ──► SnapEngine/GroupManager│
- (1.1.0 y           │        │                 ▲                │              │                  │          │
-  diagnóstico)      │   HotkeyManager      pointer/UI queues    UIManager     LayoutEngine     X11Backend     │
-                    │   (pynput/XRecord)                      (Tkinter, hilo)                  (python-xlib)  │
-                    │                                                                                         │
- Runtime GNOME      │  snapassist.gnome_main ──► NativeSnapCoordinator ──► PlatformRuntime                    │
- (2.x)              │        │  (GLib.MainLoop)        │  (reglas neutrales)   ├ WindowController            │
-                    │        │                         │                       ├ PresentationPort            │
-                    │   GnomeProtocolClient ◄──────────┘                       ├ ShortcutProvider            │
-                    │        │  JSON sobre D-Bus                               └ EventSource                 │
-                    └────────┼────────────────────────────────────────────────────────────────────────────────┘
-                             ▼
-              org.snapassist.Shell1  (bus de sesión)
-                             ▲
-        ┌────────────────────┴──────────── GNOME Shell 46 (Mutter) ────────────────────────┐
-        │ extension.js: SpikeService (D-Bus) · SnapshotProvider · OperationStore             │
-        │ MoveResize con confirmación · eventos · keybindings · NativePresentation (St)      │
-        │ prefs.js: editor gráfico de layouts y atajos (libadwaita)                          │
-        └─────────────────────────────────────────────────────────────────────────────────────┘
+                     extension.js  (SnapAssistExtension)
+        enable(): GSettings → migrar → edge-tiling off → crear controladores
+ ┌────────────┬──────────────┬─────────────┬─────────────┬───────────────┐
+ │ DragController│ SnapAssist │ KeyboardCtrl │ ResizeCtrl │ LayoutFlyout  │
+ │ dragSnap.js   │ snapAssist │ keyboard.js  │ resize.js  │ flyout.js     │
+ │  ├ SnapPreview│ .js        │              │            │               │
+ │  └ SnapBar    │            │              │            │               │
+ └──────┬────────┴─────┬──────┴──────┬───────┴──────┬─────┴───────┬───────┘
+        └──────────────┴─────► Snapper (snapper.js) ◄─────────────┘
+                              registros, grupos, reflow
+                                   │          │
+                      confirm.js ◄─┘          └─► animation.js (MorphManager)
+  Módulos puros (sin gi://): geometry.js · layouts.js · dragMath.js · confirm.js · migrate.js*
+  Compartidos: compat.js · gtype.js · acrylic.js · layoutPicker.js · preview.js
+  Preferencias (proceso aparte, GTK4/libadwaita): prefs.js (usa layouts.js)
+  * migrate.js importa gi:// solo para la parte de E/S; sus conversiones son puras.
 ```
 
-`snapassist.main` elige el backend por `XDG_SESSION_TYPE`; `WaylandBackend`
-es un stub que lanza `NotImplementedError`, por lo que **Wayland solo funciona
-mediante el runtime GNOME**.
+`extension.js` crea, en este orden, `Motion`, `MorphManager`, `Snapper`,
+`SnapAssist`, `DragController`, `ResizeController`, `LayoutFlyout` y
+`KeyboardController`, y los destruye en orden inverso en `disable()`. También:
 
-## Capas del paquete `snapassist`
+- desactiva el *edge tiling* nativo de Mutter y guarda el valor original en
+  `saved-edge-tiling`; lo restaura al desactivarse (y lo vuelve a apagar si
+  alguien lo enciende mientras la extensión corre);
+- cierra la UI transitoria (`dismissUi()`) al abrir la vista de actividades o
+  al bloquear la sesión;
+- reacciona a cambios de color de acento y esquema claro/oscuro
+  (`updateColors()` en los controladores);
+- expone `isGrabbing(win)` para que el `Snapper` ignore los cambios de
+  geometría mientras el usuario mueve o redimensiona.
 
-| Capa | Paquete | Responsabilidad | Depende de |
-|---|---|---|---|
-| Dominio y configuración | `config`, `settings`, `layout/` | Tipos base, layouts predeterminados, validación y edición de `settings.json`, cálculo de zonas y reajuste de costuras | nada de plataforma |
-| Contratos | `runtime/contracts.py` | Snapshots inmutables y puertos `Protocol`; sin X11/Mutter/GJS/Tkinter | dominio |
-| Cliente de protocolo | `runtime/gnome_client.py` | Handshake, sesión Shell, secuencias, reconexión, parseo JSON | contratos |
-| Core 2.x | `core/native_coordinator.py`, `core/native_state.py` | Flujo layout → zona → sugerencias, grupos, MRU, rollback | contratos |
-| Adaptadores | `adapters/` | Traducen el protocolo GNOME (`gnome_runtime`, `gnome_dbus`) y el backend X11 heredado (`x11_runtime`) a los puertos | contratos, transporte |
-| Runtime X11 heredado | `main`, `core/daemon`, `core/hotkeys`, `core/state`, `snap/`, `ui/`, `wm/` | Daemon X11 completo con Tkinter | python-xlib, pynput, tkinter |
-| Entrypoints | `main`, `gnome_main`, `health`, `wait_for_x11` | Wiring, logging, señales, health-check | todo lo anterior |
+## Modelo de datos
 
-Una prueba (`test_runtime_contracts`) exige que el paquete `runtime/` no importe `Xlib`, `pynput`, `tkinter` ni `gi`; `native_coordinator` y `native_state` solo dependen de esos contratos por convención de diseño.
+- **Zona**: `{x, y, w, h}` en fracciones (0–1) del área útil de un monitor.
+  `geometry.ZONES` define `left`, `right`, `top`, `bottom`, las cuatro
+  esquinas y `maximize`.
+- **Plantilla (layout)**: `{id, name, zones[]}`. Los ids son `builtin:<id de
+  geometry>` o `custom:<slug>` (ver [`CONTRACTS.md`](CONTRACTS.md)).
+- **SnapRecord** (`snapper.js`): `{win, zone, monitor, rect, restore, group,
+  layoutId, pendingUntil}` por cada ventana colocada. `restore` es el
+  rectángulo flotante al que vuelve al soltarse la zona.
+- **Grupo**: conjunto de `SnapRecord` colocados juntos con Snap Assist
+  (ver [`SNAP_GROUPS.md`](SNAP_GROUPS.md)).
 
-## Runtime GNOME (2.x)
+## Flujos
 
-### Daemon (`gnome_main.py`)
+### 1. Arrastre a bordes y esquinas (`dragSnap.js`, `dragMath.js`, `preview.js`)
 
-Proceso de usuario con Python **del sistema** (`/usr/bin/python3`; requiere
-`python3-dbus` y `python3-gi`). Un único `GLib.MainLoop` atiende:
+1. `grab-op-begin` con una operación de **mover con ratón** sobre una ventana
+   ajustable (`isSnappable`) abre una `DragSession`.
+2. Si la ventana estaba colocada o maximizada, se **restaura al instante** a su
+   tamaño flotante manteniendo el puntero en la misma fracción de la barra de
+   título (`_restoreForDrag`); se guarda lo necesario para volver atrás si se
+   cancela.
+3. `Compat.watchPointer` y la señal `position-changed` llaman a `_update()`. El
+   arrastre solo se "arma" tras superar `St.Settings.drag_threshold` (escalado
+   por monitor).
+4. `dragMath.edgeName()` (pura) decide la zona bajo el puntero: mitad
+   izquierda/derecha, cuatro esquinas o `maximize` (borde superior). Con
+   `snap-before-edge` basta con acercarse (`EDGE_NEAR`, 32 px lógicos × escala);
+   sin él hay que tocar el borde, salvo en bordes **compartidos con otro
+   monitor** (`EDGE_SHARED`, 8 px) donde el puntero no puede detenerse. Las
+   esquinas se extienden `CORNER_FRACTION` del lado corto del monitor, entre
+   `CORNER_MIN` y `CORNER_MAX`.
+5. `SnapPreview` (un `Acrylic`) dibuja la vista previa bajo la ventana
+   arrastrada, creciendo desde el puntero y deslizándose entre zonas.
+6. `grab-op-end`: si el botón 1 sigue pulsado el arrastre se **canceló con Esc**
+   y se restaura el estado previo (`_restoreAfterCancel`); si no, se llama a
+   `Snapper.snap()` o `Snapper.maximize()` y luego a Snap Assist.
 
-- las señales D-Bus (`PlatformEvent`, `OperationCompleted`, `UiAction`),
-- un **heartbeat de 2 s** (`ensure_connected`) que reconecta si la extensión
-  desaparece o se recarga,
-- una **recarga de configuración cada 1 s** (compara `mtime` de
-  `settings.json`; si es válido, actualiza atajos y layouts y notifica),
-- `SIGTERM`/`SIGINT` para un apagado ordenado.
+### 2. Barra de plantillas al arrastrar (`snapBar.js`, `layoutPicker.js`)
 
-Al arrancar hace el handshake, registra los tres atajos con
-`ConfigureShortcuts` (si GNOME rechaza el conjunto, el daemon termina con
-error) y se suscribe a las acciones de UI.
+`DragController._update()` consulta primero a `SnapBar.update()`. La barra tiene
+tres estados: `hidden`, `hint` (asoma una tira) y `open` (plantillas
+visibles).
 
-### Coordinador (`NativeSnapCoordinator`)
+- Con `snap-bar-delay-ms = 0` (por defecto) la barra aparece **sin espera** al
+  entrar el puntero en la franja superior central; el resto del borde superior
+  sigue siendo "maximizar". Con un retardo > 0 la barra espera a que el puntero
+  *repose* cerca de arriba (`REST_SLOP`).
+- Tocar el borde superior dentro del ancho de la barra la abre; mientras está
+  abierta, `blocksTop` evita que el borde superior maximice.
+- Durante un arrastre Mutter posee el puntero, así que la barra **hace
+  hit-test ella misma** (`LayoutPicker.zoneAt`), reconstruyéndose si cambia el
+  monitor, su geometría, su escala o las plantillas efectivas.
+- Al soltar sobre una zona: `Snapper.snap(..., {layoutId})` y
+  `SnapAssist.afterLayoutSnap()`.
 
-Máquina de estados con fases `idle → layout → zone → suggestion`, identificada
-por un `flow_id` incremental; las acciones de UI con otro `flow_id` se
-descartan.
+Las plantillas salen de `layouts.effectiveLayouts(workArea, settings)`.
 
-1. **Atajo `layout_menu`** → `start()`: toma un snapshot, resuelve la ventana
-   activa (si es un diálogo usa su ventana padre), comprueba elegibilidad y
-   área de trabajo, guarda un snapshot del estado y pide `ShowLayouts`.
-2. **`layout-selected`** → calcula las zonas sobre el `work_area` del monitor y
-   muestra las zonas del layout.
-3. **Zona elegida** → mueve la ventana activa (`MoveResize` confirmado),
-   ajusta a tamaños mínimos y pasa a sugerencias.
-4. **Sugerencias** (`ShowSuggestions`): candidatas elegibles del escritorio
-   activo, no ya colocadas ni rechazadas, **ordenadas por MRU**. Una zona sin
-   candidatas se registra como vacía y se continúa con la siguiente.
-5. **Fin / `Esc`** (`cancel`): oculta la presentación; si hay ventanas
-   colocadas, confirma un `NativeSnapGroup` (solo con ≥ 2 miembros) y lo trae
-   al frente.
-6. **Rechazo por restricción** (`constraint-rejected`, p. ej. mínimo de la
-   aplicación): se restaura solo esa ventana, se anota la zona vacía y el
-   flujo sigue. Cualquier otro error revierte todo el flujo al snapshot previo.
+### 3. Snap Assist (`snapAssist.js`)
 
-Reacciones a eventos de plataforma:
+Tras colocar una ventana (arrastre, plantilla o teclado) se llama a
+`afterSnap(record)` o `afterLayoutSnap(record, layout, zoneIndex)` si
+`snap-assist` está activo.
 
-| Evento | Efecto |
-|---|---|
-| `active-window-changed` | actualiza el orden MRU |
-| `window-snapped` (snap lateral de Mutter, `Super+←/→`) | abre sugerencias para la otra mitad |
-| `window-dragged` | desacopla la ventana donde el usuario la soltó (no la teletransporta) |
-| `window-resized` | reajusta el grupo (`_adjust_native_group_for_resize`) o desacopla |
-| `window-closed` | cancela el flujo si era la activa; olvida la ventana |
-| `monitors-changed` | cancela el flujo y descarta grupos de monitores ausentes |
-| `runtime-disconnected` / `runtime-reconnected` | revierte con restauraciones diferidas / las reintenta |
+1. Se calcula una **cola de zonas libres**: para bordes/esquinas,
+   `geometry.freeZonesAfter()`; para plantillas, las zonas restantes de la
+   plantilla en orden.
+2. `_showNext()` descarta zonas ya ocupadas (`G.coverage ≥ TAKEN = 0.6`) o
+   menores que 220×150 px y busca candidatos: ventanas `NORMAL`, ajustables, de
+   el mismo espacio de trabajo, no colocadas ya en ese monitor y no omitidas de la
+   barra de tareas.
+3. `AssistPanel` pinta sobre la zona libre un acrílico con tarjetas
+   (`WindowCard`) con **miniaturas en vivo** (clones del actor de la ventana) y
+   título. Ratón, flechas/Tab + Enter eligen; Esc o clic fuera cierran.
+4. `choose()` coloca la ventana elegida (`Snapper.snap`, sin *fill*), la activa,
+   la añade a los `records` de la sesión y llama a `Snapper.joinGroup(records)`.
+   Luego pasa a la siguiente zona.
 
-### Estado (`NativeState`)
+### 4. Teclado (`keyboard.js`, `flyout.js`)
 
-Memoria únicamente (no se persiste): geometrías y maximización previas,
-pertenencia a zonas y grupos. Ofrece `snapshot()`/`restore()` para rollback y
-verifica la afinidad de hilo.
+- **`Super`+flechas**: no registra combinaciones nuevas; sustituye los
+  manejadores de las acciones de GNOME `toggle-tiled-left/right`, `maximize` y
+  `unmaximize` (`Meta.keybindings_set_custom_handler`). Cada ventana está en un
+  estado (`floating`, `maximized`, `zone` o el nombre de una zona) y `_step()`
+  elige la acción con las tablas `SIDEWAYS` y `VERTICAL`. Alt+F5 y similares
+  sin Super conservan el comportamiento de GNOME. El paso lateral desde una
+  mitad pasa al **monitor vecino** (`_neighbourMonitor`).
+- **Snap Assist tras teclado**: se abre cuando se suelta `Super`
+  (`_assistWhenSuperReleased` sondea el modificador cada 40 ms), de modo que se
+  pueden encadenar varias flechas.
+- **`snap-top-half` / `snap-bottom-half`**: atajos propios (`Main.wm.addKeybinding`).
+  Mientras corre la extensión toma a GNOME `shift-overview-up/down`
+  (`org.gnome.shell.keybindings`) y los restaura al salir; los valores
+  originales se guardan en `saved-shell-keybindings`.
+- **`show-snap-layouts` (Super+Z)**: `LayoutFlyout.toggle()` abre un panel
+  modal bajo la esquina superior derecha de la ventana activa. Se elige
+  plantilla y zona con números, flechas + Enter o ratón.
+- **`focus-group` (Super+Alt+Tab)**: `Snapper.focusGroup()` (flujo 5).
+- `KeyboardController.forward(event)` reenvía `Super`+flecha pulsado mientras
+  Snap Assist o el flyout tienen el teclado.
 
-### Protocolo y transporte
+### 5. Grupos (`snapper.js`)
 
-`GnomeProtocolClient` implementa el contrato descrito en
-[`protocol.md`](protocol.md): valida versión, sesión Shell y secuencias,
-ignora duplicados/atrasados, y ante `ProtocolDisconnected` reconecta, repite
-el handshake y reintenta **una vez** con el mismo `operationId`.
-`GnomeDbusTransport` es una capa fina sobre `dbus-python` y lanza
-`DbusUnavailable` si no hay bus o extensión. `snapassist.health` y
-`scripts/check-gnome-protocol.py` usan solo handshake + snapshot (sin mover
-ventanas).
+Ver [`SNAP_GROUPS.md`](SNAP_GROUPS.md). Resumen: un grupo existe cuando Snap
+Assist coloca al menos dos ventanas seguidas; se disuelve si le queda un
+miembro; `focusGroup(win)` sube al frente a los demás miembros (en orden de
+zona) y deja a `win` activa y la última.
 
-### Extensión GNOME Shell
+### 6. Confirmación de colocación con retícula (`snapper.js`, `confirm.js`)
 
-- `extension.js`: clase `SnapAssistTestExtension` (nombre histórico) y
-  `SpikeService`. Exporta el objeto D-Bus, registra keybindings desde el
-  esquema GSettings, conecta señales de `global.display`, `layoutManager`,
-  workspaces y de cada ventana, y limpia todo en `disable()` (señales, atajos,
-  actores, nombre D-Bus).
-- `lib/protocol.js`: versión, endpoints por canal, capacidades y
-  conversión de atajos a aceleradores GNOME.
-- `lib/snapshot.js`: `SnapshotProvider` (ventanas, monitores, work areas,
-  escala, límites de tamaño, mosaico).
-- `lib/operation-store.js`: caché de 256 resultados para idempotencia y
-  detección de conflictos de `operationId`.
-- `lib/move-resize-confirmation.js`: máquina pura de confirmación
-  (dos muestras consecutivas del frame exterior, tolerancia de 1 px,
-  reintentos, coincidencia por retícula para terminales).
-- `lib/native-presentation.js`: selector de layouts, de zonas y de
-  sugerencias, ayuda y overlay (St/Clutter), con navegación por teclado,
-  clic fuera para cancelar y scroll.
-- `lib/settings-document.js` + `prefs.js`: modelo puro del documento de
-  configuración y editor gráfico; el modelo duplica en JS las reglas de
-  `settings.py` (el modelo JS se prueba con `tests/settings-document.test.js`;
-  no hay una prueba automática de paridad entre ambas implementaciones).
-- **Canales**: el canal se lee de `metadata.json` (`snapassist-channel`) y fija
-  el bus (`org.snapassist.Shell[.Test]`), el objeto D-Bus y la ruta de
-  configuración. El instalador transforma la extensión de `test` en la de
-  `stable` (UUID, esquema GSettings, ruta).
+Colocar una ventana no es instantáneo ni exacto: las aplicaciones aplican la
+geometría más tarde y pueden rechazarla en parte (terminales con incrementos
+de tamaño, ventanas con tamaño mínimo).
 
-## Runtime X11 (heredado, 1.1.0)
+1. `Snapper._place()` fija los flags de maximización que dan aspecto
+   "tileado" (esquinas cuadradas: maximizado vertical para zonas de altura
+   completa, horizontal para anchura completa; solo si `window-gap = 0`),
+   llama a `move_resize_frame` y lanza `_confirmAndFit()`.
+2. `confirmPlacement()` muestrea cada 50 ms la geometría real y alimenta una
+   `MoveResizeConfirmation` (pura, `confirm.js`). Exige **2 muestras estables**;
+   devuelve `confirmed` con restricción `size-increments` (cuadra con la
+   retícula, hasta 20 px de ancho / 30 de alto de diferencia), `minimum-size`
+   (la ventana no cabe en la zona), `constraint-rejected`, `window-gone` o
+   `cancelled`. Si la app volvió a su geometría anterior se **reintenta una
+   vez**. El tiempo máximo es 1200 ms.
+3. `_fitInside()` mantiene dentro del área útil las ventanas que no caben
+   (centradas en la zona) y deja ancladas las más pequeñas. El resultado se
+   **adopta** como geometría de la zona (`record.rect`) para que no se tome por
+   "movida fuera". `pendingUntil` evita falsos positivos mientras la app se
+   asienta (`SETTLE_MS`).
 
-Tres tipos de hilos:
+### 7. Multi-monitor y escala
 
-| Hilo | Contenido |
-|---|---|
-| Principal (daemon) | `Daemon.run()`: `select` sobre el socket X11 y un pipe de despertar; procesa `PropertyNotify`, `Map/Unmap/Destroy/Configure`, RandR, y vacía las colas de UI, puntero y control. **Es el dueño de `State`.** |
-| UI | `UIManager` ejecuta Tkinter; recibe comandos por cola y devuelve respuestas con su `flow_id` por `ui_callback_queue`. |
-| Listeners `pynput` | `HotkeyManager` (XRecord) coloca atajos y clics/movimientos del puntero en colas `WakeableQueue`. El seguimiento del puntero solo se activa mientras haya ventanas acopladas. |
+- Todo se calcula por **monitor lógico**: `Snapper.workArea(monitor, win)` usa
+  el área de trabajo del espacio de la ventana; las plantillas dependen de ese
+  área (`geometry.layoutsFor`: orientación vertical/horizontal y 1850 px
+  efectivos para ofrecer seis o cuatro plantillas).
+- `preview.monitorScale(i)` devuelve la escala efectiva del monitor
+  (`global.display.get_monitor_scale`, con respaldo a la del *stage*); la usan
+  los umbrales de arrastre, la barra y la vista previa.
+- `dragMath.sharedEdge()` solo cuenta como borde compartido la parte que toca
+  realmente a otro monitor (monitores de distinto tamaño u offset).
+- `Snapper` escucha `workareas-changed` y `monitors-changed` y, tras 250 ms,
+  **reaplica** las zonas (`_reflow`); olvida registros de monitores que ya no
+  existen. Mover una ventana colocada a otro monitor mantiene su zona.
 
-Flujo: `Super+Z` → `SnapFlow.trigger()` → `UIManager` muestra `LayoutMenu` →
-selección (`confirm_selection`) → `SnapEngine.snap_window_to_zone` con
-`AnimationEngine` (60 fps, 200 ms) → fase Snap Assist (`SnapAssistMenu`) para
-cada zona libre → `GroupManager.create_group`. Toda la transición es una
-transacción (`_begin_transaction`/`_rollback_transaction`).
+### 8. Redimensión (`resize.js`)
 
-`X11Backend` implementa la interfaz abstracta `WindowManager` con EWMH
-(`_NET_*`), resuelve nombres de aplicación vía `.desktop` y
-`StartupWMClass` (`DesktopEntryResolver`) y reconcilia geometrías que la
-aplicación ajusta. `X11WindowController` adapta este backend a los
-contratos neutrales para comparar con GNOME.
+- **Conjunta**: al arrastrar el borde entre ventanas colocadas, las que
+  comparten esa línea siguen (`Snapper.resizeSnapped`), con un velo acrílico
+  (`Veil`) mientras alcanzan el nuevo tamaño. Al terminar, se adoptan las
+  geometrías o se liberan si ya no tocan los bordes del área útil.
+- **Maximización vertical**: arrastrar el borde superior/inferior hasta el borde
+  de la pantalla estira la altura conservando el ancho.
 
-## Configuración
+### 9. Preferencias (`prefs.js`)
 
-`settings.json` versionado (`version: 1`) en
-`~/.config/snapassist[-test]/`. `RuntimeSettings.load()` devuelve defaults si
-el archivo falta o es inválido (conservándolo y reportando `error`);
-`SettingsEditor` aplica operaciones puras y valida antes de guardar. Reglas y
-formato en [`configuration.md`](configuration.md). Los dos runtimes leen la
-misma configuración; solo GNOME la recarga en caliente.
+Proceso aparte (GTK4 + libadwaita) lanzado por la app Extensiones o
+`snapassist prefs`. Tres páginas: **General** (interruptores, retardo de la
+barra, separación, animaciones, depuración y aviso de extensiones de tiling
+en conflicto con botón para desactivarlas), **Plantillas** (editor visual:
+crear, duplicar, dividir zonas, mover divisiones, ordenar, mostrar/ocultar) y
+**Atajos** (cuatro atajos configurables con aviso de colisiones con
+esquemas de GNOME). Usa `layouts.js` para validar y escribe en
+`custom-layouts`, `layout-order` y `disabled-layouts`. Referencia de claves en
+[`configuration.md`](configuration.md).
 
-## Canales, instalación y operación
+### 10. Migración (`migrate.js`)
 
-| Canal | Servicio | Código | Config | Logs |
-|---|---|---|---|---|
-| `stable` | `snapassist.service` | `~/.local/share/snapassist` | `~/.config/snapassist` | `…/snapassist/logs` |
-| `test` | `snapassist-test.service` | `~/.local/share/snapassist-test` | `~/.config/snapassist-test` | `…/snapassist-test/logs` |
+En `enable()`, `migrateLegacySettings(settings)` importa **una sola vez** el
+`settings.json` del daemon antiguo (`~/.config/snapassist/` o
+`snapassist-test/`) a GSettings: atajos `layout_menu → show-snap-layouts` y
+`snap_groups → focus-group`, `custom_layouts`, `layout_order` y
+`disabled_layouts`. No pisa claves que el usuario ya cambió, nunca lanza y
+marca `migrated-from-legacy`. Los ids antiguos se traducen en lectura con
+`layouts.LEGACY_IDS`.
 
-- Las unidades `Conflicts=` entre sí: **nunca corren a la vez**.
-- `install.sh` es idempotente, copia el paquete, renderiza la unidad desde
-  `snapassist.service`, instala los comandos en `~/.local/bin`, la extensión
-  (canal `test` o runtime GNOME), crea un `install-manifest` y, antes de
-  sobrescribir, guarda una copia en `~/.local/share/snapassist-backups/<canal>/`.
-- Elige runtime `gnome` automáticamente en canal `test` (y en `stable` de
-  versión 2.x) cuando la sesión es Wayland o GNOME; si no, `x11` con un venv
-  propio. Rechaza instalar versiones `dev/a/b/rc` en `stable` sin `--promote`.
-- `snapassist-channel stable|test` apaga el otro canal y su extensión, activa el
-  elegido y, en GNOME, exige un health-check D-Bus; si falla, revierte al
-  estado anterior.
-- `snapassist-status`, `snapassist-doctor` (solo lectura), `snapassist-manage`
-  (`rollback`, `migrate`, `uninstall`) completan la operación.
-- `scripts/build-release.sh` genera un bundle reproducible (wheel, fuente,
-  extensiones, manifest, `SHA256SUMS`); ver [`release.md`](release.md).
+## Infraestructura compartida
 
-## Pruebas
+- **`acrylic.js`**: vidrio esmerilado para todas las superposiciones. Rehace
+  el fondo a partir de clones vivos de los actores pintados antes y lo desenfoca
+  en un búfer propio (evita el desenfoque de GNOME, que copia una pantalla
+  parcialmente desactualizada).
+- **`animation.js`**: `Motion` (modo de animaciones según el ajuste
+  `animations`) y `MorphManager`, que congela el actor de la ventana, toma una
+  instantánea y la hace volar al rectángulo final mientras la ventana real
+  crece. Cada congelación se empareja con exactamente una descongelación
+  protegida (Mutter aborta si no).
+- **`compat.js`**: diferencias de Mutter/Shell entre versiones (flags de
+  maximización en 46–48 vs 49+, `CursorTracker`).
+- **`gtype.js`**: nombres de tipo GObject únicos por copia cargada, para poder
+  recargar en caliente (`scripts/hot-load.js`).
 
-| Nivel | Dónde | Qué cubre |
-|---|---|---|
-| Unitarias del core | `test_native_*`, `test_settings`, `test_runtime_contracts` | Reglas, estado, configuración, contratos inmutables |
-| Contrato/Protocolo | `test_gnome_protocol_client`, `test_gnome_dbus_adapter`, `test_gnome_runtime_adapters`, `test_wayland_geometry_contract` | Cliente, adaptadores, geometría confirmada |
-| Extensión | `test_gnome_extension` + `gnome-extension/tests/*.test.js` (GJS) | Metadata, esquema, limpieza, módulos puros, XML |
-| X11 heredado | `test_phase1…10`, `test_qa_regressions`, `test_geometry_reconciliation`, `test_x11_runtime_adapter` | Daemon, UI, grupos, transacciones, instalador |
-| Sistema | `test_gnome_nested_smoke` / `scripts/run-gnome-nested-smoke.sh`, `scripts/run-soak.py`, `tests/measure_idle.py` | GNOME 46 headless, estrés del cliente IPC, consumo en reposo |
+## Herramientas externas a la extensión
 
-Las pruebas que requieren compositor real son manuales. Instrucciones de
-ejecución en [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+- `bin/snapassist`: CLI en bash (con Python embebido para JSON) que usa
+  `gsettings`, `gnome-extensions` y `python3`; no habla con la extensión por
+  D-Bus, solo lee/escribe GSettings.
+- `install.sh`: instalador de un comando (ver [`../README.md`](../README.md)).
+- `scripts/build.sh`: construye `dist/` de forma reproducible: el zip de la
+  extensión (sin `gschemas.compiled`) y `snapassist-cli.tar.gz`.
+- `scripts/hot-load.js`: recarga en caliente la copia instalada.
+- `scripts/headless-shell.sh`: Shell GNOME aislado para pruebas
+  ([`TESTING.md`](TESTING.md)).

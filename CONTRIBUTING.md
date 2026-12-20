@@ -1,90 +1,91 @@
-# Contributing
+# Contribuir a SnapAssist
 
-Antes de empezar lee [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) y
-[`docs/CODE_MAP.md`](docs/CODE_MAP.md); el estado actual y los problemas
-conocidos están en [`docs/STATUS.md`](docs/STATUS.md).
+SnapAssist 2.0 es una extensión de GNOME Shell 46 en GJS. Antes de empezar lee
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) y [`docs/CODE_MAP.md`](docs/CODE_MAP.md);
+el estado actual y lo que no está verificado, en [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Ramas
 
-- `main`: baseline estable X11 (1.1.0).
-- `dev`: desarrollo de 2.0 (runtime GNOME). Abre tus cambios contra `dev`.
+- **`main`** es la única rama estable. Todo lo que entra a `main` debe cargar
+  en GNOME Shell 46 y pasar las pruebas.
+- El trabajo se hace en ramas con prefijo:
+  - `feat/<tema>`: funciones nuevas.
+  - `fix/<tema>`: correcciones.
+  - `docs/<tema>`: solo documentación.
+  - `chore/<tema>`: mantenimiento (scripts, build, configuración).
+- Abre el *pull request* **contra `main`**. No existen ramas `dev` ni canales
+  stable/test.
 
 ## Entorno
 
-Usa Python 3.11 o posterior. Crea un entorno virtual e instala el proyecto con
-las herramientas de desarrollo:
-
-```bash
-python -m pip install -e '.[dev]'
-```
-
-Paquetes del sistema útiles:
-
-| Para | Paquetes (Ubuntu/Zorin) |
-|---|---|
-| Runtime y pruebas X11 | `python3-tk`, `libnotify-bin` |
-| Runtime GNOME (Python del sistema) | `python3-dbus`, `python3-gi` |
-| Pruebas de la extensión | `gjs`, `libglib2.0-bin` (`glib-compile-schemas`), `gnome-shell` (solo para el smoke anidado) |
-
-## Comprobaciones
-
-```bash
-python -m compileall -q snapassist tests scripts
-ruff check snapassist tests
-pytest
-```
-
-- Sin `python3-tk`, `pytest` no puede recolectar `test_phase4/5/7/9` ni
-  `test_qa_regressions`, y fallan las pruebas del instalador en runtime X11.
-  Eso es del entorno; no ignores los fallos sin comprobarlo.
-- `python tests/run_all.py` ejecuta la misma suite sin `pytest`, módulo a
-  módulo. Si añades un archivo de pruebas, agrégalo a la lista `TESTS`.
-- Pruebas de la extensión (módulos puros), desde la raíz:
-
-  ```bash
-  gjs -m gnome-extension/tests/protocol.test.js
-  gjs -m gnome-extension/tests/operation-store.test.js
-  gjs -m gnome-extension/tests/move-resize-confirmation.test.js
-  gjs -m gnome-extension/tests/settings-document.test.js
-  ```
-
-  `introspection.test.js` necesita `SNAPASSIST_DBUS_XML=protocol/org.snapassist.Shell1.xml`;
-  `tests/test_gnome_extension.py` ya lo invoca correctamente.
-- `bash scripts/run-gnome-nested-smoke.sh` levanta GNOME Shell 46 headless y
-  termina con código 77 (omitido) si faltan herramientas.
-- `python scripts/validate-roadmap.py --skip-manual` ejecuta la suite, la
-  compilación y el build del bundle.
-
-Para probar la instalación sin tocar tu `$HOME`, define `SNAPASSIST_DATA_HOME`,
-`SNAPASSIST_CONFIG_HOME`, `SNAPASSIST_BIN_HOME` y `SNAPASSIST_SKIP_SYSTEMD=1`
-(es lo que hacen las pruebas de `test_phase10`).
+Necesitas `gjs`, `glib-compile-schemas` (paquete `libglib2.0-bin`) y, para las
+pruebas con Shell real, `gnome-shell`, `dbus-daemon` y `unzip`. No hay
+dependencias de Python ni de npm en el repositorio (`python3` solo lo usan
+`scripts/build.sh` y la CLI).
 
 ## Reglas de diseño
 
-- El estado (`State`, `NativeState`) pertenece a un único hilo. En el runtime
-  X11, Tkinter se comunica con el daemon solo mediante colas y cada respuesta
-  de la UI conserva su `flow_id`.
-- El paquete `snapassist/runtime/` no importa `Xlib`, `pynput`, `tkinter` ni
-  `gi`. El core 2.x (`native_*`) trabaja con handles opacos y `LogicalRect`.
-- Cualquier cambio del protocolo D-Bus se hace en
-  `protocol/org.snapassist.Shell1.xml` **y** en su copia
-  `gnome-extension/protocol/org.snapassist.Shell1.xml`, y se refleja en
-  `docs/protocol.md`.
-- Los cambios en las reglas de configuración se aplican en
-  `snapassist/settings.py` y en `gnome-extension/lib/settings-document.js`, y
-  se documentan en `docs/configuration.md`.
-- Una operación que mueve ventanas debe tener `operationId` único, ser
-  idempotente y dejar el escritorio sin residuos si falla.
-- Las pruebas que requieren un servidor X real o un compositor deben
-  separarse de las unitarias e incluir pasos manuales reproducibles.
+1. **Todo en GJS.** La extensión no lanza procesos auxiliares ni usa D-Bus
+   propio. La CLI y el instalador son herramientas externas (bash).
+2. **Archivos puros testeables.** La lógica que no necesita Shell (geometría,
+   plantillas, hit-test, confirmación) vive en módulos que **no importan
+   `gi://` ni `resource://`** (`geometry.js`, `layouts.js`, `dragMath.js`,
+   `confirm.js`) y se prueban con `gjs -m`. Si puedes sacar lógica a uno de
+   ellos, hazlo.
+3. **Todo cambio de geometría para ajustar pasa por `Snapper`**
+   ([`docs/CONTRACTS.md`](docs/CONTRACTS.md)). Las plantillas visibles salen de
+   `layouts.effectiveLayouts`, no de `geometry.layoutsFor`.
+4. **Limpieza estricta.** Cada actor, señal y fuente de `GLib` que crees se
+   destruye en `destroy()`; `extension.disable()` debe dejar GNOME como estaba
+   (edge tiling, atajos). Congelar un actor de ventana exige exactamente una
+   descongelación (ver `animation.js`).
+5. **Compatibilidad entre versiones de GNOME** solo a través de `compat.js`.
+   Hoy se declara únicamente GNOME 46; añadir otra versión a `metadata.json`
+   exige probarla.
+6. **Nombres de tipo GObject** con `gtype.typeName()`.
+7. **Cabeceras SPDX**:
+   - Archivos derivados de upstream (window-snapping de Jire):
+     `SPDX-License-Identifier: GPL-2.0-or-later` y
+     `SPDX-FileCopyrightText: 2026 Jire`. No las quites.
+   - Archivos **nuevos** del proyecto: `SPDX-License-Identifier: GPL-3.0-only`.
+   - El conjunto se distribuye bajo GPL-3.0-only ([`LICENSE`](LICENSE),
+     [`NOTICE.md`](NOTICE.md)).
+8. **Texto de cara al usuario en español** (preferencias, CLI); comentarios de
+   código en inglés o español, lo que ya use el archivo.
+9. **Documenta solo lo que es verificable.** Si cambias comportamiento, cambia
+   el documento correspondiente (y [`docs/STATUS.md`](docs/STATUS.md) si cambia lo
+   que está o no probado).
 
-## Documentación y versiones
+## Cómo probar
 
-- Cada cambio visible para el usuario entra en `CHANGELOG.md`.
-- Mantén `docs/STATUS.md` al día cuando cambie lo que está verificado.
-- La versión vive en `snapassist/__init__.py` y `pyproject.toml`; una prueba
-  exige que coincidan.
-- Los archivos `*.md` están ignorados por `.gitignore` salvo los listados
-  explícitamente y `docs/`. Si añades un documento fuera de `docs/`, agrega su
-  excepción.
-- Los diagnósticos de `scratch/` son herramientas de mantenedor.
+Detalle completo en [`docs/TESTING.md`](docs/TESTING.md). Lo mínimo:
+
+```bash
+for t in geometry layouts confirm migrate dragsnap; do gjs -m tests/$t.test.js; done
+bash -n install.sh bin/snapassist scripts/build.sh scripts/headless-shell.sh
+bash scripts/build.sh            # genera dist/ (zip + snapassist-cli.tar.gz)
+scripts/headless-shell.sh start  # Shell headless aislado con dos monitores
+scripts/headless-shell.sh eval 'Main.overview.hide()'
+# … probar … y siempre:
+scripts/headless-shell.sh stop
+```
+
+Si `npx eslint@9 .` o `shellcheck` están disponibles, pásalos también (no
+estaban disponibles al escribir esta guía).
+
+## Antes de abrir un PR
+
+- [ ] Las cinco pruebas `gjs` pasan; añade o ajusta pruebas si cambias un
+      módulo puro.
+- [ ] `bash scripts/build.sh` funciona y el zip no contiene `gschemas.compiled`.
+- [ ] Probado en un Shell GNOME 46 (headless o sesión real); di en el PR qué
+      probaste y qué no.
+- [ ] Si tocaste `install.sh` o `bin/snapassist`: probados en un `HOME`
+      aislado, no en tu usuario.
+- [ ] Si añadiste una clave GSettings: actualiza el esquema,
+      [`docs/configuration.md`](docs/configuration.md) y, si procede, la CLI y las
+      preferencias.
+- [ ] Cabeceras SPDX correctas en archivos nuevos.
+- [ ] Documentación actualizada y enlaces relativos válidos.
+- [ ] Una entrada en [`CHANGELOG.md`](CHANGELOG.md) para cambios visibles.
+- [ ] Mensajes de commit claros; un tema por PR.

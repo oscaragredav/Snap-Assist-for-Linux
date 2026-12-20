@@ -1,9 +1,85 @@
 # Changelog
 
-All notable changes to SnapAssist are documented here. This project follows
-[Semantic Versioning](https://semver.org/).
+Todos los cambios relevantes de SnapAssist se documentan aquí. El proyecto
+sigue [Versionado Semántico](https://semver.org/lang/es/).
 
-## [2.0.0-dev] - Unreleased
+## [2.0.0] - Sin publicar
+
+> La release v2.0.0 (zip de la extensión y `snapassist-cli.tar.gz`) aún no está
+> publicada ni etiquetada; ver [`docs/STATUS.md`](docs/STATUS.md).
+
+SnapAssist pasa a ser **solo una extensión de GNOME Shell 46 en GJS**, basada en
+el proyecto window-snapping de Jire (GPL-2.0-or-later; el conjunto se
+distribuye bajo GPL-3.0-only). Decisión en
+[`docs/adr/0002-solo-extension.md`](docs/adr/0002-solo-extension.md).
+
+### Added
+
+- Extensión de GNOME Shell 46 (`snapassist@oscaragredav`) con arrastre a
+  bordes y esquinas con vista previa, barra de plantillas al arrastrar arriba
+  (**sin espera** por defecto; `snap-bar-delay-ms` configurable), Snap Assist
+  con miniaturas en vivo, `Super`+flechas estilo Windows 11, `Super+Z`,
+  redimensión conjunta y maximización vertical.
+- Plantillas: 11 integradas (`builtin:<id>`), personalizadas (`custom:<slug>`),
+  orden y ocultación; editor visual en las preferencias.
+- `Super+Alt+Tab` (`focus-group`): trae al frente el grupo de ventanas
+  colocadas juntas; API de grupos en `Snapper`.
+- Colocación fiable en terminales: confirmación por muestreo de la geometría
+  real con aceptación de retícula (incrementos de tamaño) y tamaño mínimo
+  (`confirm.js`).
+- Multi-monitor: bordes compartidos entre monitores, escala por monitor,
+  plantillas según el área útil de cada pantalla.
+- Preferencias GTK4/libadwaita con páginas General, Plantillas y Atajos, y aviso
+  de extensiones de tiling en conflicto.
+- Esquema GSettings `org.gnome.shell.extensions.snapassist`.
+- Migración única de `~/.config/snapassist[-test]/settings.json` a GSettings.
+- CLI `snapassist` (`status`, `doctor`, `enable`, `disable`, `prefs`, `layouts`,
+  `shortcuts`, `reload`, `version`, `uninstall`, `help`).
+- Instalador de un comando `install.sh` (`--zip`, `--uninstall`, `--version`,
+  `--keep-conflicts`, `--remove-legacy`) y `scripts/build.sh` reproducible que
+  genera el zip de la extensión y `snapassist-cli.tar.gz`.
+- `scripts/headless-shell.sh` (Shell GNOME headless aislado) y
+  `scripts/hot-load.js` (recarga en caliente).
+- Pruebas `gjs`: geometry, layouts, confirm, migrate y dragsnap.
+- `NOTICE.md` con la atribución a Jire; documentación nueva en `docs/`
+  (`TESTING.md`, `FUTURE.md`, ADR 0002).
+
+### Changed
+
+- La arquitectura pasa de daemon Python + extensión por D-Bus a una única
+  extensión; la configuración pasa de `settings.json` a GSettings.
+- Licencia del conjunto: GPL-3.0-only (archivos derivados de upstream con
+  cabecera GPL-2.0-or-later).
+- Los ids de plantillas integradas pasan a `builtin:<id de geometry>`; los del
+  editor antiguo se traducen con `LEGACY_IDS`.
+- Una sola rama estable (`main`); el desarrollo se hace en ramas `feat/`,
+  `fix/`, `docs/`, `chore/`.
+- Toda la documentación se reescribe en español para reflejar 2.0.
+- `docs/adr/0001` queda como histórico; `PLAN_EVOLUCION_1.1_A_2.0.md` se mueve a
+  `docs/history/` marcado como obsoleto.
+
+### Removed
+
+- Daemon Python (`snapassist/`), selector Tkinter para X11, protocolo D-Bus
+  `org.snapassist.Shell1`, canales stable/test, servicio systemd y
+  `snapassist-channel`/`-status`/`-doctor`. Su código se conserva en el tag git
+  `legacy/python-daemon`.
+- Soporte de X11 sin GNOME.
+
+### Known issues
+
+- Sin release publicada ni tag `v2.0.0`.
+- `snapassist layouts add/import` acepta plantillas que no cubren el 100 % del
+  área, que la extensión después descarta.
+- Falta la cabecera SPDX en `extension/confirm.js` y en cuatro pruebas.
+- Lista de lo no probado: [`docs/STATUS.md`](docs/STATUS.md#no-verificado).
+
+## [2.0.0-dev] - Desarrollo previo con daemon Python (nunca publicado)
+
+> Historial del intento anterior de 2.0 (daemon Python + extensión por D-Bus,
+> canales stable/test). **Abandonado**: reemplazado por la reescritura
+> 2.0.0 de arriba. Se conserva sin cambios; el código está en el tag
+> `legacy/python-daemon`. Texto original en inglés.
 
 ### Added
 

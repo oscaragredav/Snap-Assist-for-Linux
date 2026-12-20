@@ -1,106 +1,67 @@
-# Especificación y Guía de Snap Groups y Reajuste Dinámico
+# Grupos de ventanas (snap groups)
 
-Este documento detalla la arquitectura, el modelo matemático de costuras (seams),
-el comportamiento de redimensión continua, el tratamiento de tamaños mínimos y la
-resolución de conflictos de experiencia de usuario (UX) para los **Snap Groups** en SnapAssist.
+Modelo **real** implementado en `extension/snapper.js` (2.0). La especificación
+anterior —con costuras matemáticas, `LayoutEngine` y reajuste dinámico de
+zonas— describía el daemon Python y ya no aplica; sigue disponible en el tag git
+`legacy/python-daemon`.
 
----
+## Qué es un grupo
 
-## 1. Concepto de Snap Groups
+Un **grupo** es el conjunto de ventanas que se colocaron juntas con **Snap
+Assist** en una misma sesión de sugerencias: la ventana inicial más cada
+ventana elegida después en una miniatura.
 
-Un **Snap Group** es una agrupación lógica y visual de dos o más ventanas que fueron
-acopladas de forma coordinada a las zonas de una plantilla de distribución (*Layout Template*)
-dentro del área de trabajo (*work area*) de un monitor.
+Su única función visible hoy es **`Super+Alt+Tab`** (`focus-group`): traer al
+frente todo el grupo de la ventana activa.
 
-### Principios Fundamentales
-1. **Pertenencia exclusiva:** Cada ventana pertenece a lo sumo a un grupo activo.
-2. **Sincronización de bordes (Costuras continuas):** Los límites compartidos entre ventanas
-   adyacentes actúan como divisores interactivos. Modificar el tamaño de una ventana ajusta
-   automáticamente a sus compañeras para preservar la cobertura del espacio de trabajo.
-3. **Persistencia y tolerancia:** Una ventana que no puede reducirse completamente debido a sus
-   restricciones de tamaño mínimo (`min_size` / `WM_NORMAL_HINTS`) **no es expulsada del grupo**.
-   Se reduce hasta su límite permitido y, cuando el usuario la enfoca (primer plano), se despliega
-   ocupando todo el espacio que necesita.
+## Estructuras
 
----
+- `SnapRecord` (uno por ventana colocada): `win`, `zone`, `monitor`, `rect`,
+  `restore`, `layoutId`, `pendingUntil` y `group`.
+- Un grupo es un `Set` de `SnapRecord` con un `id` numérico incremental
+  (`_groupSeq`), referenciado desde `record.group`.
 
-## 2. Algoritmo de Ajuste Dinámico de Zonas (`adjust_layout_for_zone_resize`)
+## Ciclo de vida
 
-Cuando una ventana miembro $k$ en la zona $k$ cambia su geometría a un nuevo rectángulo
-absoluto $R_k = (x_k, y_k, w_k, h_k)$, el motor `LayoutEngine` recalcula todas las zonas
-del layout mediante el siguiente procedimiento:
+| Evento | Efecto |
+|---|---|
+| Se elige una miniatura en Snap Assist (`SnapAssist.choose`) | Se coloca la ventana y se llama a `joinGroup(records)` con todos los registros de la sesión (inicial + elegidas). |
+| `joinGroup(records)` | Filtra los registros vivos, saca a cada uno de su grupo anterior y crea un grupo nuevo **solo si quedan ≥ 2**; si no, devuelve `null`. |
+| La ventana se vuelve a colocar con `snap()` | Sale de su grupo (`_leaveGroup`) antes de recibir la nueva zona. |
+| La ventana se maximiza, se des-ajusta (`unsnap`), se libera, sale de su zona por otra causa, se cierra o su monitor desaparece | `_forget` → `_leaveGroup`. |
+| Queda **un solo miembro** | El grupo se disuelve (se vacía y se desvincula al último). |
 
-### 2.1 Normalización y Clamping
-1. El rectángulo modificado se limita estrictamente dentro del área de trabajo del monitor:
-   $$\text{clamped\_w} = \max(1, \min(w_k, W_{\text{total}}))$$
-   $$\text{clamped\_h} = \max(1, \min(h_k, H_{\text{total}}))$$
-   $$\text{clamped\_x} = \max(X_0, \min(x_k, X_0 + W_{\text{total}} - \text{clamped\_w}))$$
-   $$\text{clamped\_y} = \max(Y_0, \min(y_k, Y_0 + H_{\text{total}} - \text{clamped\_h}))$$
+Una ventana pertenece como mucho a un grupo. Los grupos **no persisten** entre
+sesiones ni reinicios de la extensión. Colocar ventanas por separado (arrastre,
+teclado, plantillas) sin pasar por la selección de Snap Assist no crea grupos.
 
-2. Se calculan las proporciones relativas en el intervalo $[0.0, 1.0]$:
-   $$x_{\text{rel}} = \frac{\text{clamped\_x} - X_0}{W_{\text{total}}}, \quad y_{\text{rel}} = \frac{\text{clamped\_y} - Y_0}{H_{\text{total}}}$$
-   $$w_{\text{rel}} = \frac{\text{clamped\_w}}{W_{\text{total}}}, \quad h_{\text{rel}} = \frac{\text{clamped\_h}}{H_{\text{total}}}$$
-   $$r_{\text{rel}} = x_{\text{rel}} + w_{\text{rel}}, \quad b_{\text{rel}} = y_{\text{rel}} + h_{\text{rel}}$$
+## API
 
-### 2.2 Propagación de Costuras (Seam Propagation)
-Para cada zona $i \neq k$ en la plantilla:
-- **Costura derecha:** Si el borde izquierdo original de la zona $i$ coincidía con el borde
-  derecho original de la zona modificada $k$, su nuevo inicio $x$ pasa a ser $r_{\text{rel}}$ y
-  su ancho se ajusta a $\text{borde\_derecho\_original}_i - r_{\text{rel}}$.
-- **Costura izquierda:** Si el borde derecho original de la zona $i$ coincidía con el borde
-  izquierdo original de $k$, su nuevo borde derecho pasa a ser $x_{\text{rel}}$ y su ancho
-  se recalcula como $x_{\text{rel}} - \text{inicio\_original}_i$.
-- **Costuras verticales:** De forma análoga en el eje Y para las zonas superior e inferior.
-- **Alineaciones de columna/fila:** Las zonas que compartían columna o fila con la zona
-  modificada mantienen su continuidad visual y proporciones internas.
+- `groupFor(win)` → `{id, records}` o `null`.
+- `focusGroup(win)` → `boolean`:
+  1. Devuelve `false` si `win` no está en un grupo.
+  2. Ordena a los **otros** miembros por zona (de arriba abajo, luego de
+     izquierda a derecha).
+  3. A los que están en el espacio de trabajo activo les quita la minimización
+     si hace falta y los sube (`raise`).
+  4. Sube y activa por último a `win`, para que conserve el foco.
 
-### Ejemplo de Comportamiento
-- **Diseño 1/2 : 1/2 (50% : 50%):** Si la ventana A (izquierda) se extiende al **66%**,
-  la ventana B (derecha) se contrae automáticamente al **34%**.
-- **Diseño 1/2 : 1/4 : 1/4:** Si la columna izquierda se expande a **66%**, las dos ventanas
-  apiladas de la derecha reducen su ancho a **34%** manteniendo su división vertical al 50% cada una.
-- **Diseño 2×2 (4 cuadrantes):** Mover el divisor vertical u horizontal sincroniza a los
-  cuatro cuadrantes manteniendo la cuadrícula limpia.
+El atajo se ignora si la vista de actividades está visible o no hay ventana
+activa; cierra antes la UI transitoria (Snap Assist, flyout).
 
----
+## Redimensión y grupos
 
-## 3. Manejo de Restricciones y Tamaños Mínimos
+La redimensión conjunta (`resize.js`) **no usa grupos**: al arrastrar el borde
+de una ventana colocada, siguen todas las ventanas colocadas del mismo monitor
+y espacio de trabajo cuyos bordes coinciden geométricamente con esa línea
+(la tolerancia es `TOUCH` + separación entre ventanas). Al terminar, cada
+geometría se adopta como nueva zona (`Snapper.adopt`) con `rectToZone`. Se
+controla con `joint-resize`.
 
-Algunas aplicaciones (por ejemplo, terminales con celdas de caracteres, clientes de música o navegadores complejos) imponen un tamaño mínimo físico no negociable.
+## Límites actuales
 
-### Estrategia de UX y Resiliencia
-1. **Reducción máxima posible:** La ventana acompañante se reduce hasta su `min_size` permitido.
-2. **Permanencia en el grupo:** La ventana **no se desacopla ni se destruye el grupo**.
-3. **Superposición elegante y Z-Order:**
-   - Mientras el usuario interactúa con la ventana que se expandió, ésta permanece en primer plano.
-   - Cuando el usuario hace clic en la ventana con tamaño mínimo restringido o la enfoca mediante
-     `Super+Alt+Tab` / atajos de ventana, ésta sube al primer plano y muestra su contenido
-     completo sin deformaciones.
-4. **Clamping de coordenadas:** La ventana restringida siempre se mantiene contenida dentro
-   de los bordes físicos del monitor, evitando que su barra de título o botones queden fuera de pantalla.
-
----
-
-## 4. Matriz de Análisis y Resolución de Conflictos
-
-| Escenario de Conflicto | Riesgo de UX | Solución Implementada |
-|---|---|---|
-| **Arrastre de título (tear-off) vs Redimensión de borde** | Confundir el deseo de mover una ventana libremente con un ajuste de grupo. | - **Arrastre de borde / Resize:** Ajusta dinámicamente las ventanas del grupo.<br>- **Arrastre de barra de título fuera de la zona:** Desacopla la ventana y restaura su geometría flotante previa. |
-| **Ventana A se expande más allá del área total** | Expulsar o aplastar a 0px a las ventanas restantes. | Las dimensiones de todas las ventanas se acotan con clamping garantizando que ninguna zona tenga ancho o alto inferior a 1px o su mínimo accesible. |
-| **Cierre o destrucción de una ventana del grupo** | Dejar referencias rotas o colgar el layout. | Si una ventana de un grupo de 2 se cierra, el grupo se disuelve limpiamente y la ventana restante se mantiene en su posición actual. |
-| **Ventana maximizada dentro de un grupo** | Superposición no deseada o desajuste forzado. | Maximizar una ventana acoplada la desacopla del grupo de manera transparente; las demás ventanas conservan sus posiciones. |
-| **Desconexión o cambio de monitor (XRandR / Wayland)** | Ventanas huérfanas en monitores inexistentes. | Los grupos en monitores desconectados se suspenden y se descartan de forma segura al cambiar la topología. |
-| **Ventana secundaria con diálogos modales (Transients)** | Modales desplazados o invisibles. | El reposicionamiento de una ventana arrastra y centra automáticamente sus diálogos transitorios asociados. |
-
----
-
-## 5. Compatibilidad Multi-Plataforma (X11 y GNOME/Wayland)
-
-> Estado: ambos caminos están implementados y cubiertos por pruebas unitarias
-> (`tests/test_phase8.py`, `tests/test_native_coordinator.py`,
-> `tests/test_native_state.py`). La validación manual sobre un escritorio real
-> sigue pendiente; véase [`STATUS.md`](STATUS.md).
-
-La arquitectura de ajuste dinámico está implementada de manera simétrica:
-- **En X11 (Backend clásico):** `GroupManager.adjust_group_for_window_resize` + `LayoutEngine` en `snapassist/snap/group_manager.py`.
-- **En Wayland / GNOME 46+ (Runtime nativo):** `NativeSnapCoordinator._adjust_native_group_for_resize` + `LogicalRect` en `snapassist/core/native_coordinator.py`.
+- No hay reajuste de costuras al cambiar un grupo por una causa externa más
+  allá del reflujo de `_reflow()` ante cambios de monitores/área útil.
+- No hay tratamiento específico de tamaños mínimos *por grupo*: la tolerancia a
+  ventanas que no caben se resuelve por ventana en la confirmación de
+  colocación (ver [`ARCHITECTURE.md`](ARCHITECTURE.md#6-confirmación-de-colocación-con-retícula-snapperjs-confirmjs)).

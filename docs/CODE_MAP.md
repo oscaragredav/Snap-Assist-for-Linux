@@ -1,191 +1,71 @@
 # Mapa del código
 
-Índice de cada archivo versionado, con su rol y el runtime al que pertenece.
-Para el diseño véase [`ARCHITECTURE.md`](ARCHITECTURE.md). Tamaños aproximados
-al commit `bd6ec79` (≈ 8 400 líneas de Python en el paquete, ≈ 6 100 de
-pruebas, ≈ 2 400 de JavaScript).
+Qué hay en cada archivo del repositorio. Para el diseño y los flujos, véase
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-Leyenda de runtime: **X11** = daemon X11 heredado (Tkinter) · **GNOME** =
-runtime 2.x · **Común** = lo usan ambos.
+Leyenda: **puro** = no importa `gi://` ni `resource://` (se prueba con
+`gjs -m` sin GNOME Shell).
 
-## Raíz
+## `extension/` (lo que se empaqueta en el zip)
 
-| Archivo | Rol |
-|---|---|
-| `README.md` | Guía de usuario: instalación, uso, canales, solución de problemas |
-| `CHANGELOG.md` | Historial de cambios (Keep-a-Changelog, SemVer) |
-| `CONTRIBUTING.md` | Preparación del entorno, pruebas y reglas de contribución |
-| `ROADMAP.md` | Puertas de trabajo y validación 1.1.0 → 2.0.0 y su estado |
-| `PLAN_EVOLUCION_1.1_A_2.0.md` | Decisiones de arquitectura y plan de versiones |
-| `LICENSE` | GPL-3.0-only |
-| `pyproject.toml` | Paquete `snapassist` `2.0.0.dev0`, Python ≥ 3.11, dependencias, `ruff` y `pytest` |
-| `requirements.txt` | Dependencias del runtime X11 (`python-xlib`, `pynput`, `ewmh`) |
-| `snapassist.service` | Plantilla de la unidad `systemd --user` (se renderiza en la instalación) |
-| `install.sh` | Instalador idempotente por canal (`--channel stable\|test`, `--promote`) |
-| `snapassist-channel` | Selector de canal (menú, `stable`, `test`, `status`, `download-release`) |
-| `snapassist-status` | Estado de solo lectura de ambos canales (`--json`) |
-| `snapassist-doctor` | Diagnóstico de solo lectura (payload, servicio, extensión, protocolo) |
-| `snapassist-manage` | `rollback`, `migrate` y `uninstall` de un canal |
-| `.gitignore` | Ignora todo `*.md` salvo los documentos listados explícitamente y `docs/**` |
-
-## Paquete `snapassist/`
-
-### Entrypoints y utilidades
-
-| Archivo | Runtime | Rol |
+| Archivo | Líneas aprox. | Rol |
 |---|---|---|
-| `__init__.py` | Común | `__version__ = "2.0.0.dev0"` (lo leen `install.sh` y los scripts de release) |
-| `main.py` | X11 | Daemon X11: logging rotativo, backend por `XDG_SESSION_TYPE`, wiring de `State`/`Daemon`/`SnapFlow`/`UIManager`, atajos, ayuda |
-| `gnome_main.py` | GNOME | Daemon GNOME: handshake, atajos, `NativeSnapCoordinator`, heartbeat, recarga de configuración |
-| `health.py` | GNOME | `python -m snapassist.health`: handshake + snapshot con reintentos (lo usan `snapassist-channel` y `snapassist-doctor`) |
-| `wait_for_x11.py` | X11 | `ExecStartPre`: espera a que el servidor X11 acepte conexiones |
-| `config.py` | Común | Tipos base (`Rect`, `LayoutTemplate`, `ZoneTemplate`, `SnapGroup`, `WindowInfo`…), atajos por defecto, logging y los seis layouts integrados |
-| `settings.py` | Común | `RuntimeSettings`, `SettingsEditor`, validación de `settings.json` versionado |
+| `metadata.json` | — | UUID `snapassist@oscaragredav`, `version-name` `2.0.0`, `shell-version: ["46"]`, `session-modes` `user` y `unlock-dialog`, esquema `org.gnome.shell.extensions.snapassist`. |
+| `extension.js` | 155 | Punto de entrada (`SnapAssistExtension`). Crea y destruye los controladores, migra la configuración, toma y devuelve el *edge tiling* de GNOME, cierra la UI transitoria (vista de actividades, bloqueo) y propaga cambios de estilo. |
+| `snapper.js` | 830 | **Motor de colocación.** `isSnappable`, `SnapRecord`, `Snapper`: `snap`, `maximize`, `unsnap`, `release`, `reapply`, `resizeSnapped`, `adopt`, `unlockForResize`, grupos (`joinGroup`, `groupFor`, `focusGroup`), relleno de zonas (`_fillZone`), confirmación de colocación (`confirmPlacement`, `_confirmAndFit`, `_fitInside`), vigilancia de geometría y reflujo ante cambios de monitores/área útil. |
+| `confirm.js` | 136 | **Puro.** `MoveResizeConfirmation` y comparadores (`rectMatches`, `isGridOrSizeMatch`, `isMinimumSizeMatch`): decide si una colocación se confirma, se reintenta o se espera. |
+| `geometry.js` | 326 | **Puro.** Zonas (`ZONES`), rectángulos, `zoneToRect`/`rectToZone`, `edgeZoneAt`, cobertura y zonas libres (`freeZonesAfter`, `subtractZones`), las 11 plantillas integradas (`ALL_LAYOUTS`) y `layoutsFor(workArea)` (6 o 4 según tamaño, horizontales o verticales). |
+| `layouts.js` | 370 | **Puro.** Modelo de plantillas: ids `builtin:`/`custom:`, `LEGACY_IDS`, `effectiveLayouts(workArea, settings)`, `parseCustomLayouts`, validación (`validateZones`, `validateDocument`), utilidades del editor (`presetZones`, `splitZone`, `resizeZone`, `duplicateLayout`…). |
+| `dragMath.js` | 90 | **Puro.** `edgeName()` y `sharedEdge()`: hit-test de bordes/esquinas con escala por monitor y bordes compartidos. |
+| `dragSnap.js` | 282 | `DragController`: sesión de arrastre, restauración al empezar, objetivo (borde o plantilla), colocación al soltar y cancelación con Esc. |
+| `preview.js` | 184 | `SnapPreview` (vista previa acrílica), `monitorScale`, `insetRect`. |
+| `snapBar.js` | 304 | `SnapBar`: barra de plantillas al arrastrar arriba (estados hidden/hint/open, retardo opcional, reconstrucción por monitor/escala/plantillas). |
+| `layoutPicker.js` | 212 | `LayoutPicker`: fila/cuadrícula de miniaturas de plantillas con zonas; `zoneAt` para hit-test manual. Lo usan la barra y el flyout. |
+| `flyout.js` | 251 | `LayoutFlyout` (`Super+Z`): panel modal con plantillas numeradas. |
+| `snapAssist.js` | 654 | `SnapAssist`, `AssistPanel`, `WindowCard`, `cardTitle`: cola de zonas libres, tarjetas con miniaturas en vivo, navegación por teclado, unión en grupo. |
+| `keyboard.js` | 443 | `KeyboardController`: `Super`+flechas (sustituyendo manejadores de GNOME), `Super+Alt+↑/↓`, `Super+Z`, `Super+Alt+Tab`, apropiación temporal de atajos de GNOME y Snap Assist al soltar `Super`. |
+| `resize.js` | 388 | `ResizeController`: redimensión conjunta de ventanas colocadas con velo acrílico y maximización vertical. |
+| `animation.js` | 296 | `Motion` y `MorphManager`: transiciones de geometría con instantánea de la ventana. |
+| `acrylic.js` | 561 | `Acrylic`: vidrio esmerilado compartido por todas las superposiciones. |
+| `compat.js` | 140 | Diferencias entre versiones de GNOME (maximización, cursor, color de acento, `vbox`, `watchPointer`). |
+| `gtype.js` | 18 | `typeName()`: nombres GObject únicos por copia cargada. |
+| `migrate.js` | 111 | `convertLegacyShortcut`, `convertLegacyDocument` (puras) y `migrateLegacySettings` (E/S, una sola vez). |
+| `prefs.js` | 1012 | Preferencias GTK4/libadwaita (General, Plantillas, Atajos). |
+| `stylesheet.css` | — | Estilos de las superposiciones (`snapassist-*`). |
+| `schemas/org.gnome.shell.extensions.snapassist.gschema.xml` | — | Esquema GSettings. Referencia en [`configuration.md`](configuration.md). |
 
-### `layout/`
-
-| Archivo | Rol |
-|---|---|
-| `engine.py` | `LayoutEngine`: zonas relativas → rectángulos absolutos, `adjust_layout_for_zone_resize` (propagación de costuras), restricciones de tamaño mínimo y centrado |
-
-### `runtime/` (contratos neutrales)
-
-| Archivo | Rol |
-|---|---|
-| `contracts.py` | `LogicalRect`, snapshots inmutables, `Capability`, `EventKind`, `PlatformEvent`, `OperationResult` y los puertos `WindowController`, `PresentationPort`, `ShortcutProvider`, `EventSource`, `PlatformRuntime` |
-| `gnome_client.py` | `GnomeProtocolClient`: handshake, validación de versión/sesión/secuencia, reconexión idempotente, parseo de JSON, `UiAction` |
-| `__init__.py` | Reexporta contratos y cliente |
-
-### `adapters/`
-
-| Archivo | Rol |
-|---|---|
-| `gnome_dbus.py` | `GnomeDbusTransport` sobre `dbus-python`; `DbusUnavailable`; endpoints `test` y `stable` |
-| `gnome_runtime.py` | `GnomeWindowController`, `GnomePresentationPort`, `GnomeShortcutProvider`, `GnomeEventSource` |
-| `x11_runtime.py` | Adaptador del backend X11 a los contratos neutrales (`X11WindowController`, `X11EventSource`, `X11ShortcutProvider`, `X11PresentationPort`) para paridad |
-
-### `core/`
-
-| Archivo | Runtime | Rol |
-|---|---|---|
-| `native_coordinator.py` | GNOME | `NativeSnapCoordinator`: flujo layout → zona → sugerencias, MRU, snap lateral, reajuste de grupos, rollback |
-| `native_state.py` | GNOME | `NativeState`: geometrías previas, zonas, grupos, snapshot/restore |
-| `daemon.py` | X11 | `Daemon` (event loop `select`) y `WakeableQueue`; despacha eventos X11, puntero y UI |
-| `hotkeys.py` | X11 | `HotkeyManager` con `pynput` y `parse_hotkey` |
-| `state.py` | X11 | `State`: MRU, geometrías, ventanas acopladas, grupos, afinidad de hilo |
-
-### `snap/` (X11)
+## `bin/`, `install.sh`, `scripts/`
 
 | Archivo | Rol |
 |---|---|
-| `snap_flow.py` | `SnapFlow`: máquina de estados del flujo `Super+Z`, validación de `flow_id`, transacciones |
-| `snapper.py` | `SnapEngine`: ancla una ventana a una zona y registra su estado |
-| `group_manager.py` | `GroupManager`: ciclo de vida de grupos, reajuste en resize, monitores |
-| `animation.py` | `AnimationEngine`: interpolación de geometría (60 fps / 200 ms) |
+| `bin/snapassist` | CLI en bash. Subcomandos: `status`, `doctor`, `enable`, `disable`, `prefs`, `layouts`, `shortcuts`, `reload`, `version`, `uninstall`, `help`. `layouts` y `shortcuts` ejecutan Python embebido (`python3 -I -c`) contra `gsettings`. Las plantillas integradas se leen del `layouts.js` instalado vía `gjs` (con lista de respaldo si falla). |
+| `install.sh` | Instalador/actualizador/desinstalador de usuario. Opciones: `--uninstall`, `--version`, `--zip`, `--keep-conflicts`, `--remove-legacy`, `--help`. Instala la CLI en `~/.local/bin` y los auxiliares en `~/.local/share/snapassist-tools`. |
+| `scripts/build.sh` | Genera `dist/snapassist@oscaragredav.shell-extension.zip` y `dist/snapassist-cli.tar.gz` de forma reproducible (entradas ordenadas, fechas fijas). Excluye `gschemas.compiled`. |
+| `scripts/hot-load.js` | Copia la extensión instalada a `$XDG_RUNTIME_DIR/snapassist-hot/…` y la carga sin cerrar sesión (la usa `snapassist reload`). |
+| `scripts/headless-shell.sh` | Shell GNOME headless aislado: `start`, `eval`, `run`, `log`, `stop`. Ver [`TESTING.md`](TESTING.md). |
+| `eslint.config.js` | Configuración de ESLint 9 autocontenida (`npx eslint@9 .`). |
 
-### `ui/` (X11, Tkinter)
-
-| Archivo | Rol |
-|---|---|
-| `ui_manager.py` | Hilo de Tkinter y cola de comandos |
-| `layout_menu.py` | Selector de layouts y zonas (incluye keypad) |
-| `snap_assist_menu.py` | Lista de sugerencias con atajos por letra |
-| `overlay.py` | Overlay translúcido de la zona |
-| `notifier.py` | Notificaciones vía `notify-send` |
-
-### `wm/`
-
-| Archivo | Runtime | Rol |
-|---|---|---|
-| `backend.py` | X11 | Interfaz abstracta `WindowManager` |
-| `x11_backend.py` | X11 | `X11Backend` (python-xlib + EWMH), el módulo más grande (~1 200 líneas) |
-| `desktop_entries.py` | X11 | `DesktopEntryResolver`: nombres de aplicación desde `.desktop` |
-| `wayland_backend.py` | — | Stub que lanza `NotImplementedError` (Wayland se cubre con la extensión GNOME) |
-
-## Extensión `gnome-extension/`
-
-| Archivo | Rol |
-|---|---|
-| `metadata.json` | UUID `snapassist-test@oscaragredav`, `shell-version: ["46"]`, canal `test` |
-| `extension.js` | Servicio D-Bus, atajos, señales de Mutter, confirmación de `MoveResize`, snap lateral |
-| `prefs.js` | Editor gráfico de layouts y atajos |
-| `stylesheet.css` | Estilos de la UI nativa |
-| `lib/protocol.js` | Versión de protocolo, endpoints, capacidades, aceleradores |
-| `lib/snapshot.js` | Captura de ventanas, monitores y work areas |
-| `lib/operation-store.js` | Idempotencia y conflictos de `operationId` (caché de 256) |
-| `lib/move-resize-confirmation.js` | Lógica pura de confirmación geométrica |
-| `lib/native-presentation.js` | UI nativa (St/Clutter) |
-| `lib/settings-document.js` | Modelo y validación del documento de configuración |
-| `protocol/org.snapassist.Shell1.xml` | Copia compacta del XML D-Bus que carga la extensión |
-| `schemas/org.snapassist.shell.test.gschema.xml` | Atajos por defecto (GSettings); el instalador lo deriva al esquema `stable` |
-| `tests/*.test.js` | Pruebas GJS de protocolo, operation-store, confirmación, settings-document e introspección |
-
-## Protocolo
-
-| Archivo | Rol |
-|---|---|
-| `protocol/org.snapassist.Shell1.xml` | Definición **canónica** de `org.snapassist.Shell1` (métodos y señales) |
-
-## `scripts/`
-
-| Archivo | Rol |
-|---|---|
-| `build-release.sh` | Bundle reproducible (wheel, fuente, extensiones, manifest, checksums) |
-| `build-gnome-extension.sh` | Empaqueta la extensión (`.shell-extension.zip`) por canal |
-| `validate-roadmap.py` | Validador simplificado: `tests/run_all.py`, `compileall`, `git diff --check`, build y confirmación manual (`--skip-manual`) |
-| `check-gnome-protocol.py` | Smoke de solo lectura del protocolo (`--json`) |
-| `diagnose-gnome-terminal.py` | Diagnóstico real de geometría con GNOME Terminal |
-| `gnome-nested-session.sh`, `run-gnome-nested-smoke.sh` | GNOME Shell 46 headless anidado para el smoke |
-| `run-gnome-test.sh` | Lanza `snapassist.gnome_main` desde el árbol con el entorno del canal `test` |
-| `run-soak.py` | Estrés reproducible del cliente IPC |
-
-## `tests/`
+## `tests/` (ejecutar con `gjs -m tests/<nombre>.test.js`)
 
 | Archivo | Cubre |
 |---|---|
-| `run_all.py` | Ejecuta en orden todos los módulos como scripts, sin `pytest` |
-| `test_phase1` … `test_phase10` | Suite heredada por fases: backend, hotkeys, layouts, selector, desacople, Snap Assist, grupos, tolerancia a fallos, empaquetado e instalación |
-| `test_qa_regressions`, `test_geometry_reconciliation` | Regresiones de QA y reconciliación de geometría |
-| `test_release_contract`, `test_release_artifacts`, `test_roadmap_validator` | Versionado, bundle reproducible, validador |
-| `test_runtime_contracts`, `test_native_state`, `test_native_coordinator` | Contratos y core 2.x |
-| `test_gnome_protocol_client`, `test_gnome_dbus_adapter`, `test_gnome_runtime_adapters`, `test_gnome_heartbeat`, `test_gnome_main`, `test_health`, `test_wayland_geometry_contract` | Cliente, transporte, adaptadores, recuperación y geometría en GNOME |
-| `test_gnome_extension`, `test_gnome_nested_smoke` | Extensión y smoke anidado |
-| `test_settings` | Configuración versionada |
-| `test_x11_runtime_adapter` | Adaptador X11 a contratos |
-| `test_soak`, `measure_idle.py` | Estrés corto y medición de CPU/RSS |
-
-Nota: el docstring de `test_qa_regressions.py` cita `QA_REPORT.md`, eliminado
-del repositorio en `9e941cf`.
-
-## `scratch/`
-
-Diagnósticos X11 de mantenedor (`check_monitors.py`, `diagnose_all_issues.py`,
-`inspect_extents.py`, `test_focus.py`, `test_grab.py`, `test_pynput.py`). No se
-instalan ni forman parte del paquete.
+| `geometry.test.js` | `geometry.js` (51 comprobaciones). |
+| `layouts.test.js` | `layouts.js`: plantillas efectivas, validación, editor, ids antiguos. |
+| `confirm.test.js` | `confirm.js`: confirmación, reintento, retícula, tamaño mínimo. |
+| `migrate.test.js` | `migrate.js`: conversión de atajos y documento antiguo. |
+| `dragsnap.test.js` | `dragMath.js`: bordes, esquinas y bordes compartidos entre monitores. |
 
 ## `docs/`
 
 | Archivo | Contenido |
 |---|---|
-| `STATUS.md` | Estado actual verificado, problemas conocidos |
-| `ARCHITECTURE.md` | Arquitectura, hilos, flujos, canales |
-| `CODE_MAP.md` | Este mapa |
-| `configuration.md` | Formato y reglas de `settings.json` |
-| `protocol.md` | Contrato D-Bus `org.snapassist.Shell1` |
-| `SNAP_GROUPS.md` | Especificación de Snap Groups y reajuste de costuras |
-| `release.md` | Construcción, actualización, rollback y desinstalación |
-| `adr/0001-gnome-mutter-spike.md` | Decisión de integrar mediante extensión GNOME |
-
-## Ubicaciones en tiempo de ejecución
-
-| Qué | Ruta (`stable` / `test`) |
-|---|---|
-| Código instalado | `~/.local/share/snapassist` / `snapassist-test` |
-| Manifest | `<código>/install-manifest` |
-| Logs X11 | `<código>/logs/daemon.log`, `errors.log` (5 MB × 7) |
-| Log GNOME | `<código>/logs/gnome-daemon.log` (5 MB × 7) |
-| Configuración | `~/.config/snapassist[-test]/settings.json` y `environment` |
-| Unidad | `~/.config/systemd/user/snapassist[-test].service` |
-| Copias para rollback | `~/.local/share/snapassist-backups/<instancia>/<timestamp>/` |
-| Extensión | `~/.local/share/gnome-shell/extensions/snapassist[-test]@oscaragredav` |
-| Comandos | `~/.local/bin/snapassist-{channel,status,doctor,manage}` |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Diseño y flujos. |
+| [`CODE_MAP.md`](CODE_MAP.md) | Este mapa. |
+| [`CONTRACTS.md`](CONTRACTS.md) | Ids, API de `Snapper`, reglas entre módulos. |
+| [`configuration.md`](configuration.md) | Claves GSettings, plantillas, migración. |
+| [`SNAP_GROUPS.md`](SNAP_GROUPS.md) | Modelo de grupos. |
+| [`TESTING.md`](TESTING.md) | Cómo probar. |
+| [`STATUS.md`](STATUS.md) | Estado verificado. |
+| [`FUTURE.md`](FUTURE.md) | Ideas futuras. |
+| [`adr/`](adr/0002-solo-extension.md) | Decisiones de arquitectura (0001 histórica, 0002 vigente). |
+| [`history/`](history/PLAN_EVOLUCION_1.1_A_2.0.md) | Documentos obsoletos conservados. |

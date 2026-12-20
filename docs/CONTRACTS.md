@@ -1,54 +1,104 @@
 # Contratos entre módulos (SnapAssist 2.0)
 
-Fijados en la base (`feat/extension-core`). Cada rama de funcionalidad edita
-solo sus archivos y respeta estos contratos; si necesita un cambio, lo anota en
-su informe en vez de editar archivos ajenos.
+Reglas que los módulos de `extension/` se deben mutuamente. Revisado contra el
+código de `main` (véase [`CODE_MAP.md`](CODE_MAP.md) para qué hace cada archivo).
 
-## Propiedad de archivos
+## Propiedad de archivos (histórico del desarrollo)
+
+Durante el desarrollo de 2.0 el trabajo se repartió por áreas, cada una en sus
+archivos. Se conserva como guía de acoplamiento:
 
 | Área | Archivos |
 |---|---|
-| A · Arrastre y snap bar | `extension/dragSnap.js`, `snapBar.js`, `preview.js` |
-| B · Sugerencias y layouts | `snapAssist.js`, `layoutPicker.js`, `flyout.js`, `geometry.js`, `layouts.js`, `tests/geometry.test.js`, `tests/layouts.test.js` |
-| C · Colocación y teclado | `snapper.js`, `confirm.js`, `keyboard.js`, `animation.js`, `resize.js`, `tests/confirm.test.js` |
-| D · Preferencias | `prefs.js`, `schemas/*.gschema.xml`, bloque de migración en `extension.js` |
-| E · CLI e instalación | `bin/snapassist`, `install.sh`, `scripts/build.sh`, `scripts/hot-load.js` |
+| A · Arrastre y barra | `dragSnap.js`, `dragMath.js`, `snapBar.js`, `preview.js` |
+| B · Sugerencias y plantillas | `snapAssist.js`, `layoutPicker.js`, `flyout.js`, `geometry.js`, `layouts.js` |
+| C · Colocación y teclado | `snapper.js`, `confirm.js`, `keyboard.js`, `animation.js`, `resize.js` |
+| D · Preferencias y migración | `prefs.js`, `schemas/*.gschema.xml`, `migrate.js` |
+| E · CLI e instalación | `bin/snapassist`, `install.sh`, `scripts/*` |
+| Integración | `extension.js`, `compat.js`, `gtype.js`, `acrylic.js`, `stylesheet.css` |
 
-`extension.js`, `compat.js`, `gtype.js`, `acrylic.js` y `stylesheet.css` los
-edita solo el integrador; los agentes proponen cambios en su informe.
+## GSettings
 
-## GSettings (`org.gnome.shell.extensions.snapassist`)
+Esquema `org.gnome.shell.extensions.snapassist`. Referencia completa de claves,
+tipos y valores por defecto en [`configuration.md`](configuration.md). Los
+valores por defecto de los atajos son: `show-snap-layouts` = `<Super>z`,
+`snap-top-half` = `<Super><Alt>Up`, `snap-bottom-half` = `<Super><Alt>Down`,
+`focus-group` = `<Super><Alt>Tab`.
 
-Claves de upstream: `snap-on-drag`, `snap-before-edge`, `snap-layouts-on-drag`,
-`snap-assist`, `snap-fill`, `joint-resize`, `keyboard-snapping`,
-`show-snap-layouts`, `snap-top-half`, `snap-bottom-half`, `window-gap`,
-`animations`, `saved-edge-tiling`, `saved-shell-keybindings`, `debug`.
+## Ids de plantillas
 
-Claves nuevas: `snap-bar-delay-ms` (i, 0–2000, def. 0), `custom-layouts` (s, JSON),
-`layout-order` (as), `disabled-layouts` (as), `focus-group` (as, def.
-`<Super><Alt>Tab`), `migrated-from-legacy` (b).
+| Tipo | Forma | Origen |
+|---|---|---|
+| Integrada | `builtin:<id de geometry.js>` | `geometry.ALL_LAYOUTS` → `layouts.BUILTIN_LAYOUTS` |
+| Personalizada | `custom:<slug>` | clave `custom-layouts` (JSON) |
 
-## Layouts
+- Ids integrados vigentes: `halves`, `two-thirds-left`, `thirds`,
+  `half-and-quarters`, `quarters`, `wide-center`, `rows-halves`,
+  `rows-two-thirds-top`, `rows-thirds`, `rows-half-and-quarters`,
+  `rows-wide-center` (todos con prefijo `builtin:`).
+- `layouts.LEGACY_IDS` traduce los ids del editor antiguo
+  (`builtin:half-half` → `builtin:halves`, `builtin:two-thirds-right` →
+  `builtin:two-thirds-left`, `builtin:grid-2x2` → `builtin:quarters`,
+  `builtin:main-left` → `builtin:half-and-quarters`, `builtin:three-columns` →
+  `builtin:thirds`) al leer `layout-order` y `disabled-layouts`.
+- Un id personalizado válido cumple `^custom:[a-z0-9][a-z0-9._-]{0,63}$`.
+- La CLI y la extensión deben ver las mismas plantillas: la CLI lee los
+  integrados del `layouts.js` instalado (con lista de respaldo en el propio
+  script). **Discrepancia abierta**: la extensión exige que las zonas cubran el
+  100 % del área y la CLI no (ver [`configuration.md`](configuration.md)).
 
-Un layout es `{id, zones: [{x, y, w, h}]}` en fracciones del work area.
-`geometry.layoutsFor(workArea)` devuelve los integrados por tamaño/orientación;
-`layouts.js` valida y normaliza las plantillas personalizadas (`custom:<id>`) y
-expone `effectiveLayouts(workArea, settings)` (integrados + personalizados,
-respetando `layout-order` y `disabled-layouts`). SnapBar, flyout y Snap Assist
-llaman siempre a esa función, nunca a `layoutsFor` directamente.
+## Plantillas efectivas
 
-## API de `Snapper` (la implementa C; A, B y keyboard solo la usan)
+Una plantilla es `{id, name, zones: [{x, y, w, h}]}` en fracciones del área
+útil. `geometry.layoutsFor(workArea)` devuelve las integradas que caben en esa
+pantalla; **`layouts.effectiveLayouts(workArea, settings)`** añade las
+personalizadas válidas, aplica `layout-order` y `disabled-layouts`, nunca lanza
+y nunca devuelve una lista vacía. `flyout.js` y `snapBar.js` usan siempre
+`effectiveLayouts` (`snapBar.js` conserva `G.layoutsFor` solo como respaldo
+defensivo si la función no existiera). `settings` solo necesita `get_string` y
+`get_strv`.
 
-- `snap(win, zone, monitor, opts)` → `SnapRecord | null` (opts: `layoutId`,
-  `restore`, `animate`, `fill`).
-- `maximize(win, monitor, opts)`, `unsnap(win, opts)`, `recordFor(win)`,
-  `snappedOn(monitor, workspace, {exclude})`, `workArea(monitor, win)`.
-- `joinGroup(records)` crea/une un grupo; `groupFor(win)` → `{id, records}` o
-  `null`; `focusGroup(win)` trae el grupo al frente (usado por `focus-group`).
-- `confirmPlacement(win, rect)` → `Promise<{status, observed}>`; usa `confirm.js`
-  y acepta un tamaño dentro de la retícula de la aplicación (terminales).
+## API de `Snapper` (`snapper.js`)
 
-## Pruebas
+Quien necesite mover o consultar ventanas colocadas lo hace **solo** a través de
+`ext.snapper`; ningún otro módulo cambia la geometría para ajustar.
 
-`gjs -m tests/<nombre>.test.js` para módulos puros; escenarios con Shell real en
-`scripts/headless-shell.sh` (`start`, `eval`, `run`, `log`, `stop`).
+- `snap(win, zone, monitor, opts)` → `SnapRecord | null`. `opts`: `animate`,
+  `fill` (por defecto, el ajuste `snap-fill`), `layoutId`, `restore`
+  (rectángulo flotante a recordar). Devuelve `null` si la ventana no es
+  ajustable o la zona es `maximize` (en ese caso delega en `maximize`).
+- `maximize(win, monitor, {animate, restore})`, `unsnap(win, {rect, animate})`,
+  `release(win)` (olvida el registro sin mover la ventana).
+- Consultas: `recordFor(win)`, `isSnapped(win)`, `snappedOn(monitor, workspace,
+  {exclude})` (excluye minimizadas), `workArea(monitor, win)`,
+  `restoreRectFor(win)`.
+- Redimensión: `resizeSnapped(record, rect)`, `adopt(record)`,
+  `unlockForResize(win, vertical)`, `reapply(record, {animate})`.
+- Grupos: `joinGroup(records)` → grupo (`Set` con `id`) o `null` si hay menos
+  de dos; `groupFor(win)` → `{id, records}` o `null`; `focusGroup(win)` →
+  `boolean`. Detalle en [`SNAP_GROUPS.md`](SNAP_GROUPS.md).
+- `confirmPlacement(win, rect, {originalRect, monitor, expectedFlags})` →
+  `Promise<{status, constraint, observed}>`. `status`: `confirmed`,
+  `constraint-rejected`, `window-gone`, `cancelled`; `constraint`:
+  `size-increments`, `minimum-size` o `null`. Acepta tamaños dentro de la
+  retícula de la aplicación (terminales). `Snapper._place` la invoca por sí
+  mismo; los demás módulos normalmente no la llaman.
+- `isSnappable(win)` (exportada) decide qué ventanas se ajustan: tipo
+  `NORMAL` o `DIALOG`, no *override-redirect*, no a pantalla completa, movible
+  y redimensionable.
+
+## API que `extension.js` ofrece a los controladores
+
+`ext.settings`, `ext.motion`, `ext.morphs`, `ext.snapper`, `ext.assist`,
+`ext.drag`, `ext.resize`, `ext.flyout`, `ext.keyboard`, `ext.log(msg)`,
+`ext.isGrabbing(win)` y `ext.dismissUi()`.
+
+## Reglas generales
+
+- Los módulos **puros** (`geometry.js`, `layouts.js`, `dragMath.js`,
+  `confirm.js`) no importan `gi://` ni `resource://`; así `prefs.js` y las
+  pruebas los reutilizan. `migrate.js` mantiene puras sus conversiones, pero
+  importa `Gio`/`GLib` para leer el archivo antiguo y escribir GSettings.
+- Cada actor, señal y fuente (`GLib.timeout_add`) creados por un módulo
+  **deben** limpiarse en su `destroy()`; `extension.disable()` deja el Shell como estaba.
+- Los nombres de tipo GObject se generan con `gtype.typeName()`.

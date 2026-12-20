@@ -1,255 +1,194 @@
-# SnapAssist para Linux
+# SnapAssist
 
-SnapAssist ayuda a ordenar las ventanas abiertas en tu pantalla. Al pulsar
-`Super+Z`, muestra varios diseños y permite colocar una ventana en una mitad,
-un tercio u otra zona de la pantalla. Después propone otras aplicaciones para
-rellenar los espacios libres, de forma parecida a Snap Assist de Windows.
+Ajuste de ventanas al estilo **Windows 11** para **GNOME Shell 46**: arrastra
+una ventana a un borde o esquina, usa la barra de plantillas, recibe
+sugerencias de qué ventana colocar al lado y maneja todo con `Super` + flechas.
 
-No necesitas saber programar para instalarlo ni para usarlo.
+SnapAssist 2.0 es **solo una extensión de GNOME Shell escrita en GJS**. No hay
+daemon Python, ni D-Bus propio, ni canales *stable/test*, ni servicio systemd.
 
-> **Importante:** la versión estable **1.1.0** funciona en sesiones **X11
-> (Xorg)** de Zorin OS, Ubuntu y distribuciones similares. El soporte de
-> **Wayland** existe solo en la versión de desarrollo **2.0.0.dev0**, que se
-> instala en el canal de prueba y requiere **GNOME Shell 46**.
+> Basado en el proyecto **window-snapping de Jire** (GPL-2.0-or-later). Ver
+> [Créditos y licencia](#créditos-y-licencia) y [`NOTICE.md`](NOTICE.md).
 
-Se distribuye bajo GPL-3.0-only. Para saber qué está implementado y qué está
-verificado, consulta [docs/STATUS.md](docs/STATUS.md).
+## Funciones
 
-## Estado de las versiones
-
-| Versión | Dónde está | Sesiones | Estado |
-|---|---|---|---|
-| **1.1.0** | rama `main` | X11/Xorg | Estable |
-| **2.0.0.dev0** | rama `dev` | GNOME Shell 46 en X11 y Wayland (y X11 directo) | En desarrollo; se instala solo en el canal `test` |
-
-Si descargas la rama `dev`, `bash install.sh` sin opciones se **niega** a
-sobrescribir la instalación estable con una versión de desarrollo: usa
-`bash install.sh --channel test` (véase más abajo).
-
-## Qué puedes hacer
-
-- Elegir visualmente cómo dividir la pantalla.
-- Colocar varias ventanas con el teclado, sin arrastrarlas una por una.
-- Ver qué aplicación estás organizando antes de elegir su posición.
-- Completar los espacios con sugerencias fáciles de identificar, como
-  `Mozilla Firefox - Wikipedia` o `Archivos - Descargas`.
-- Usar ventanas de otros escritorios o que estén minimizadas (X11).
-- Ordenar las sugerencias por uso reciente.
-- Recuperar el tamaño anterior de una ventana al separarla de su zona.
-- Volver a mostrar juntas las ventanas de un mismo grupo.
-- Trabajar con más de un monitor.
-- *(2.0, GNOME)* Completar con sugerencias el snap lateral nativo
-  (`Super+←` / `Super+→`), personalizar layouts y atajos con un editor gráfico y
-  usar Wayland.
-
-## Requisitos
-
-- Una distribución Linux basada en Ubuntu, como Zorin OS o Ubuntu.
-- Una sesión gráfica X11/Xorg.
-- Python 3.11 o posterior.
-- Una cuenta con permiso para instalar paquetes mediante `sudo`.
-- Conexión a Internet durante la instalación.
-
-Si no sabes si usas X11, abre una terminal y ejecuta:
-
-```bash
-echo $XDG_SESSION_TYPE
-```
-
-El resultado debe ser `x11`. Si aparece `wayland`, cierra la sesión y, en la
-pantalla de acceso, selecciona una opción que incluya **Xorg** o **X11** antes
-de volver a entrar.
+- **Arrastrar a bordes y esquinas** con vista previa: borde izquierdo/derecho =
+  mitad, esquinas = cuartos, borde superior = maximizar. La vista previa
+  se desliza entre zonas mientras mueves el puntero.
+- **Barra de plantillas (snap bar)** al arrastrar hacia la parte superior
+  central de la pantalla. Aparece **sin espera** por defecto (el retardo es
+  configurable, `snap-bar-delay-ms`). Suelta la ventana sobre una zona para
+  colocarla.
+- **Snap Assist**: tras colocar una ventana, el espacio libre se llena con
+  **miniaturas en vivo** de tus otras ventanas; eliges una y se coloca ahí. Se
+  navega con ratón, flechas/Tab + Enter; Esc cierra.
+- **`Super` + flechas estilo Windows 11** (mitades, cuartos, maximizar,
+  restaurar, minimizar y salto entre monitores). `Super+Alt+↑/↓` = mitad
+  superior/inferior.
+- **`Super+Z`**: abre las plantillas para la ventana activa; se elige con los
+  números, flechas + Enter o ratón.
+- **Plantillas personalizadas**: crea, edita, ordena, oculta, exporta e
+  importa plantillas desde las preferencias o desde la CLI.
+- **`Super+Alt+Tab`** trae al frente todo el **grupo** de ventanas colocadas
+  juntas.
+- **Colocación fiable en terminales**: se observa la geometría real y se acepta
+  el tamaño de la retícula de la aplicación (incrementos de tamaño) o su
+  tamaño mínimo (ver [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)).
+- **Multi-monitor**: bordes compartidos entre monitores, plantillas según el
+  área útil de cada pantalla (horizontal/vertical, grande/pequeña) y escala por
+  monitor.
+- **Redimensión conjunta** de ventanas colocadas (arrastrar la línea entre
+  ellas) y **maximización vertical** al arrastrar el borde superior/inferior de
+  una ventana hasta el borde de la pantalla.
+- Separación configurable entre ventanas, animaciones y desactivación
+  automática (y restauración) del *edge tiling* nativo de GNOME mientras la
+  extensión está activa.
 
 ## Instalación
 
-Abre una terminal, copia estas instrucciones y ejecútalas una línea a la vez:
+Un solo comando, sin `sudo` (instala en tu carpeta personal):
 
 ```bash
-sudo apt update
-sudo apt install git python3 python3-venv python3-tk libnotify-bin
+curl -fsSL https://raw.githubusercontent.com/oscaragredav/Snap-Assist-for-Linux/main/install.sh | bash
+```
+
+Opciones (se añaden tras `bash -s --`):
+
+| Opción | Efecto |
+|---|---|
+| `--zip ARCHIVO` | Instala desde un zip local generado con `scripts/build.sh`. |
+| `--uninstall` | Desinstala la extensión y la CLI, y reactiva las extensiones de tiling que el instalador desactivó. |
+| `--keep-conflicts` | No desactiva otras extensiones de tiling (Tiling Assistant, Pop Shell, …). |
+| `--remove-legacy` | Detiene y borra los restos del antiguo daemon Python (servicio systemd, carpetas). Sin esta opción nunca se borra nada. |
+| `--version vX` | Instala una versión concreta en vez de la última. |
+| `--help` | Ayuda del instalador. |
+
+Ejemplo: `curl -fsSL …/install.sh | bash -s -- --keep-conflicts`.
+
+El instalador descarga `snapassist@oscaragredav.shell-extension.zip` de la
+última *release* de GitHub, instala la extensión en
+`~/.local/share/gnome-shell/extensions/snapassist@oscaragredav`, la activa,
+instala la CLI `snapassist` en `~/.local/bin` y desactiva por defecto otras
+extensiones de tiling que pelean por los mismos arrastres y atajos. Desde un
+clon del repositorio, si no hay *release*, construye el zip localmente.
+
+Después hay que cargar la extensión: en Wayland, **cierra sesión y vuelve a
+entrar**; en X11, `Alt+F2` → `r`. También puedes probar `snapassist reload`
+(ver más abajo).
+
+> **Estado**: la *release* v2.0.0 todavía no está publicada; hasta entonces la
+> instalación por `curl` no encontrará el zip. Ver [`docs/STATUS.md`](docs/STATUS.md).
+
+### Desde un clon
+
+```bash
 git clone https://github.com/oscaragredav/Snap-Assist-for-Linux.git
 cd Snap-Assist-for-Linux
-bash install.sh
+./install.sh          # sin release publicada, construye dist/ y lo instala
 ```
 
-Cuando aparezca `Estado: estable activo.`, la instalación habrá terminado. Puedes cerrar
-la terminal: SnapAssist queda funcionando en segundo plano y se inicia
-automáticamente al entrar en tu sesión.
+## CLI `snapassist`
 
-Si ya lo tenías instalado y descargaste una versión nueva, ejecuta otra vez
-`bash install.sh` desde la carpeta del proyecto para actualizarlo.
+Se instala en `~/.local/bin/snapassist` (necesita `bash`, `gnome-extensions`,
+`gsettings` y `python3`). Salida: `0` correcto, `1` error o diagnóstico con
+FAIL, `2` uso incorrecto. Cada comando acepta `--help`.
 
-### Probar una versión sin reemplazar la estable
+```
+snapassist <comando> [opciones]
 
-La instalación de pruebas usa código, configuración, logs y servicio separados:
+  status [--json]            Versión, estado, sesión, GNOME Shell y conflictos
+  doctor                     Diagnóstico de solo lectura (OK / WARN / FAIL)
+  enable | disable           Activa o desactiva la extensión
+  prefs                      Abre las preferencias
+  layouts <sub>              Plantillas: list, add, remove, enable, disable,
+                             export, import
+  shortcuts <sub>            Atajos: list, set <acción> <acelerador>, reset
+  reload [--print]           Carga en caliente la extensión instalada
+  version                    Muestra la versión
+  uninstall [--remove-legacy]  Desinstala (delega en install.sh --uninstall)
+  help [comando]             Ayuda
+```
+
+Ejemplos:
 
 ```bash
-bash install.sh --channel test
-snapassist-channel test
+snapassist doctor
+snapassist layouts list
+snapassist layouts add --name "Código" --columns 0.6,0.4
+snapassist layouts disable builtin:quarters
+snapassist layouts export mis-plantillas.json
+snapassist shortcuts set focus-group '<Super><Alt>Tab'
+snapassist shortcuts reset
 ```
 
-Al activar `test`, SnapAssist detiene el canal estable para evitar que dos
-procesos registren los mismos atajos o manipulen las mismas ventanas. Para
-volver a la instalación estable:
+Detalles de `layouts` y `shortcuts` en
+[`docs/configuration.md`](docs/configuration.md).
 
-```bash
-snapassist-channel stable
-```
+## Atajos por defecto
 
-Consulta ambos estados con `snapassist-channel status` (o `snapassist-status`,
-que además admite `--json`). Ejecutado sin argumentos, `snapassist-channel`
-abre un menú para activar un canal, instalar desde una carpeta local, descargar
-la última release de GitHub (`snapassist-channel download-release stable|test`)
-o lanzar el diagnóstico. Si el canal solicitado
-no puede arrancar, el selector intenta restaurar el servicio y la extensión
-que estaban activos. En runtime GNOME solo confirma el cambio después de un
-handshake y snapshot D-Bus de solo lectura.
+Definidos en el esquema GSettings (se pueden cambiar en Preferencias →
+*Atajos* o con `snapassist shortcuts set`):
 
-En GNOME, el canal de prueba instala además la extensión experimental y usa el
-runtime nativo tanto en X11 como en Wayland. Actívala una vez y abre sus
-preferencias con:
-
-```bash
-gnome-extensions enable snapassist-test@oscaragredav
-gnome-extensions prefs snapassist-test@oscaragredav
-```
-
-Desde Preferencias puedes crear, duplicar, ordenar, activar y editar layouts,
-además de cambiar los tres atajos. Los cambios se aplican automáticamente en
-pocos segundos, sin reiniciar el servicio (si el archivo contiene errores, se
-conserva la configuración anterior y aparece un aviso). Estas funciones
-experimentales no cambian el soporte declarado de la versión estable 1.1.0,
-que continúa siendo solo X11.
-
-Para comprobar que todo está en orden usa el diagnóstico de solo lectura:
-
-```bash
-snapassist-doctor
-```
-
-## Cómo se usa
-
-1. Haz clic en la ventana que quieres organizar.
-2. Pulsa `Super+Z`. La tecla `Super` suele tener el logotipo de Windows.
-3. Comprueba la línea **Organizando**, que indica la aplicación y la ventana
-   seleccionadas.
-4. Elige un diseño con `←` y `→`, y pulsa `Enter`. También puedes pulsar el
-   número mostrado junto al diseño.
-5. Elige la posición con las flechas y `Enter`, o con el número de la zona.
-6. Para cada espacio restante, selecciona una aplicación de la lista. Usa
-   `↑`/`↓` y `Enter`, o pulsa la letra que aparece a su izquierda.
-
-Pulsa `Esc` cuando quieras cerrar el selector sin añadir más ventanas. Las que
-ya hayas colocado conservarán su posición.
-
-### Atajos
-
-| Atajo | Acción |
+| Atajo | Acción (clave) |
 |---|---|
-| `Super+Z` | Abrir o cerrar el selector de diseños |
-| `Super+Alt+Tab` | Traer al frente el último grupo de ventanas |
-| `Super+/` | Mostrar ayuda y comprobar si SnapAssist está activo |
-| `Esc` | Volver atrás o cerrar el selector |
+| `Super+Z` | Abrir las plantillas para la ventana activa (`show-snap-layouts`) |
+| `Super+Alt+↑` | Mitad superior (`snap-top-half`) |
+| `Super+Alt+↓` | Mitad inferior (`snap-bottom-half`) |
+| `Super+Alt+Tab` | Traer al frente el grupo de la ventana activa (`focus-group`) |
 
-## Redimensión y desacople en grupos de ventanas (Snap Groups)
+Además, con `keyboard-snapping` activo (por defecto), las teclas que GNOME ya
+tiene asignadas conservan su combinación pero cambian de comportamiento, como
+en Windows 11:
 
-Detalles técnicos en [docs/SNAP_GROUPS.md](docs/SNAP_GROUPS.md).
+| Tecla | Comportamiento |
+|---|---|
+| `Super+←` / `Super+→` | Mitad izquierda/derecha; de nuevo, pasa al monitor vecino |
+| `Super+↑` | Maximizar; desde una mitad, el cuarto superior de ese lado |
+| `Super+↓` | Restaurar; desde una mitad, el cuarto inferior; luego minimizar |
 
-- **Reajuste dinámico de grupo:** Al tener un grupo de ventanas acopladas (por ejemplo, dos ventanas al 50%:50%) y redimensionar una de ellas (arrastrando su borde a 66%), las ventanas restantes del grupo se acomodan automáticamente (por ejemplo, al 34%) para llenar de forma continua el espacio de trabajo.
-- **Tolerancia a tamaños mínimos:** Si una aplicación impone un tamaño mínimo y no puede reducirse tanto como exige la nueva partición, se reduce lo máximo posible manteniéndose dentro del grupo. Al traer esa ventana al primer plano (haciendo clic o enfocándola), se visualiza ocupando todo el espacio requerido sin romper la pertenencia al grupo.
-- **Desacoplar por arrastre:** Arrastrar una ventana desde su barra de título fuera de su zona asignada la desacopla del grupo y recupera el tamaño y la posición flotante que tenía antes.
+Mientras la extensión está activa, toma `Super+Alt+↑/↓` a GNOME (que los usa
+en la vista de actividades) y los restaura al desactivarse.
 
-## Solución de problemas
+## Configuración
 
-### `Super+Z` no muestra nada
+Las preferencias se abren desde la aplicación **Extensiones** o con
+`snapassist prefs`. Páginas: *General*, *Plantillas* y *Atajos*. La
+configuración vive en GSettings
+(`org.gnome.shell.extensions.snapassist`); la referencia de cada clave, el
+formato de las plantillas y la migración desde el `settings.json` del daemon
+antiguo están en [`docs/configuration.md`](docs/configuration.md).
 
-Comprueba que el servicio esté activo:
+## Requisitos
 
-```bash
-systemctl --user status snapassist
-```
-
-Si aparece detenido, reinícialo:
-
-```bash
-systemctl --user restart snapassist
-```
-
-También puedes pulsar `Super+/` para ver un aviso con el estado. Si usas la
-versión estable y tu sesión es Wayland, cambia a X11/Xorg como se explica en
-la sección de requisitos. Con el canal `test` en GNOME, ejecuta
-`snapassist-doctor` y revisa que la extensión esté habilitada
-(`gnome-extensions list --enabled`).
-
-### El instalador muestra un error
-
-Lee el último mensaje de la terminal: normalmente indicará si falta un paquete,
-si la sesión no es X11 o si el servicio no pudo arrancar. Para consultar sus
-mensajes recientes usa:
-
-```bash
-journalctl --user -u snapassist -n 30 --no-pager
-```
-
-Después de corregir el problema puedes repetir `bash install.sh` sin desinstalar
-nada primero.
-
-### Una aplicación no encaja exactamente
-
-Algunas aplicaciones imponen un tamaño mínimo. SnapAssist intentará mantenerlas
-visibles y centradas, aunque no puedan ocupar exactamente una zona pequeña.
-
-## Desinstalación
-
-Abre una terminal y ejecuta:
-
-```bash
-snapassist-manage uninstall stable
-```
-
-La configuración se conserva. Añade `--purge-config` si también deseas
-eliminarla. Para desinstalar solamente la versión de prueba usa
-`snapassist-manage uninstall test`.
-
-Esto detiene SnapAssist, elimina su inicio automático y borra sus archivos y
-configuración. La carpeta que descargaste con `git clone` no se elimina; puedes
-borrarla desde el administrador de archivos si ya no la necesitas.
-
-## Privacidad
-
-SnapAssist funciona localmente en tu equipo. Lee los nombres y la posición de
-las ventanas para mostrarlas y organizarlas; no necesita una cuenta ni envía
-esa información a un servicio en línea.
-
-## Limitaciones conocidas
-
-- La versión estable 1.1.0 no soporta Wayland; el canal experimental 2.x lo
-  implementa mediante GNOME Shell 46. No se soportan otras versiones de GNOME
-  ni KDE/KWin.
-- Algunas aplicaciones pueden ajustar ligeramente el tamaño solicitado.
-- Los atajos pueden entrar en conflicto con combinaciones ya reservadas por el
-  escritorio u otra aplicación.
-
-## Ayuda y colaboración
-
-Si encuentras un problema o quieres proponer una mejora, abre un *issue* en el
-[repositorio de SnapAssist](https://github.com/oscaragredav/Snap-Assist-for-Linux/issues)
-e incluye tu distribución de Linux, si usas X11 y qué ocurrió.
-
-Los diagnósticos de `scratch/` son herramientas para mantenedores y no forman
-parte del paquete instalado. Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para
-ejecutar las comprobaciones de desarrollo.
+- **GNOME Shell 46** (único declarado en `metadata.json`; el instalador exige
+  46 o superior y avisa si la versión no figura en los metadatos). Probado
+  solo en 46.
+- `gsettings`, `glib-compile-schemas` (si `gnome-extensions` no compila el
+  esquema), `curl` o `wget`; para la CLI además `python3` y `gnome-extensions`.
+- Sesión Wayland (la ruta probada en headless). X11 no está probado.
 
 ## Documentación
 
-| Documento | Contenido |
-|---|---|
-| [docs/STATUS.md](docs/STATUS.md) | Estado actual, verificación y problemas conocidos |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Arquitectura, hilos, flujos y canales |
-| [docs/CODE_MAP.md](docs/CODE_MAP.md) | Qué hace cada archivo |
-| [docs/configuration.md](docs/configuration.md) | Configuración de layouts y atajos |
-| [docs/protocol.md](docs/protocol.md) | Protocolo D-Bus con GNOME Shell |
-| [docs/SNAP_GROUPS.md](docs/SNAP_GROUPS.md) | Snap Groups y reajuste dinámico |
-| [docs/release.md](docs/release.md) | Construcción, actualización y rollback |
-| [ROADMAP.md](ROADMAP.md) · [PLAN_EVOLUCION_1.1_A_2.0.md](PLAN_EVOLUCION_1.1_A_2.0.md) | Plan y puertas de validación |
-| [CHANGELOG.md](CHANGELOG.md) | Historial de cambios |
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — diseño y flujos
+- [`docs/CODE_MAP.md`](docs/CODE_MAP.md) — mapa de módulos
+- [`docs/configuration.md`](docs/configuration.md) — claves y plantillas
+- [`docs/SNAP_GROUPS.md`](docs/SNAP_GROUPS.md) — modelo de grupos
+- [`docs/CONTRACTS.md`](docs/CONTRACTS.md) — contratos entre módulos
+- [`docs/TESTING.md`](docs/TESTING.md) — cómo probar
+- [`docs/STATUS.md`](docs/STATUS.md) — estado verificado
+- [`docs/FUTURE.md`](docs/FUTURE.md) — ideas futuras (no implementadas)
+- [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md)
+
+## Créditos y licencia
+
+SnapAssist 2.0 está basado en el proyecto **window-snapping de Jire**,
+publicado bajo **GPL-2.0-or-later**. Los archivos derivados conservan su
+cabecera `SPDX-License-Identifier: GPL-2.0-or-later` y
+`SPDX-FileCopyrightText: 2026 Jire`; este proyecto los ha adaptado y ampliado.
+
+El conjunto se distribuye bajo **GPL-3.0-only** (texto completo en
+[`LICENSE`](LICENSE)); los archivos nuevos propios del proyecto llevan
+`GPL-3.0-only`. Detalle de atribuciones en [`NOTICE.md`](NOTICE.md).
+
+Antes de 2.0 el proyecto era un daemon Python; ese código se conserva en el
+tag git `legacy/python-daemon`.

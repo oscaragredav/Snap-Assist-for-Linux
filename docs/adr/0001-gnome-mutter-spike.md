@@ -1,3 +1,9 @@
+> **HISTÓRICO — reemplazado por [ADR 0002](0002-solo-extension.md).**
+> Este ADR describe la arquitectura de transición (extensión GJS + daemon
+> Python por D-Bus, UUID y bus de prueba `snapassist-test`) que ya no existe en
+> SnapAssist 2.0. Se conserva solo como registro de la decisión de entonces; el
+> código correspondiente está en el tag git `legacy/python-daemon`.
+
 # ADR 0001 — Integración GNOME/Mutter para SnapAssist 2.0
 
 - Estado: propuesto; **implementado** en el árbol `dev` (2.0.0.dev0), pero la puerta U2 no tiene evidencia archivada
