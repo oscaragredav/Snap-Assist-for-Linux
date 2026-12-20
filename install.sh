@@ -1,248 +1,272 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: 2026 Jire
+#
+# Installs, updates or removes the SnapAssist GNOME Shell extension for
+# the current user. No root needed.
+#
+#   curl -fsSL https://raw.githubusercontent.com/oscaragredav/Snap-Assist-for-Linux/main/install.sh | bash
+#   wget -qO- https://raw.githubusercontent.com/oscaragredav/Snap-Assist-for-Linux/main/install.sh | bash
+#
+# Options (append after "bash -s --"):
+#   --uninstall        remove the extension (and turn back on any tiling
+#                      extension this installer turned off)
+#   --version vX       install a specific release instead of the latest
+#   --zip FILE         install from a local zip (as built by scripts/build.sh)
+#   --keep-conflicts   don't turn off other tiling extensions
+
 set -euo pipefail
 
-# Instalador idempotente de SnapAssist para el usuario actual.
-# Las variables SNAPASSIST_* permiten probarlo en un árbol temporal sin tocar
-# el home real; no son necesarias durante una instalación normal.
-SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-CHANNEL="stable"
-PROMOTE=0
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --channel)
-            [[ $# -ge 2 ]] || break
-            CHANNEL="$2"
-            shift 2
-            ;;
-        --promote)
-            PROMOTE=1
-            shift
-            ;;
-        *) break ;;
-    esac
-done
-if [[ $# -ne 0 || ( "${CHANNEL}" != "stable" && "${CHANNEL}" != "test" ) ]]; then
-    echo "Uso: bash install.sh [--channel stable|test] [--promote]" >&2
-    exit 2
-fi
+REPO="oscaragredav/Snap-Assist-for-Linux"
+UUID="snapassist@oscaragredav"
+NAME="SnapAssist"
+ZIP_NAME="$UUID.shell-extension.zip"
+MIN_SHELL=46
+EXT_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions"
+EXT_DIR="$EXT_ROOT/$UUID"
+# Helper files: the hot-load script and the list of extensions we turned off.
+HELPER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/snapassist"
+DISABLED_LIST="$HELPER_DIR/disabled-extensions"
+RAW_URL="https://raw.githubusercontent.com/$REPO"
 
-DATA_HOME="${SNAPASSIST_DATA_HOME:-${XDG_DATA_HOME:-${HOME}/.local/share}}"
-CONFIG_HOME="${SNAPASSIST_CONFIG_HOME:-${XDG_CONFIG_HOME:-${HOME}/.config}}"
-BIN_HOME="${SNAPASSIST_BIN_HOME:-${HOME}/.local/bin}"
-UNIT_DIR="${CONFIG_HOME}/systemd/user"
-if [[ "${CHANNEL}" == "stable" ]]; then
-    INSTANCE_NAME="snapassist"
-    OTHER_INSTANCE="snapassist-test"
+# Extensions that also take over edge snapping or the Super+Arrow keys.
+CONFLICTS=(
+    tiling-assistant@ubuntu.com
+    tiling-assistant@leleat-on-github
+    tilingshell@ferrarodomenico.com
+    pop-shell@system76.com
+    forge@jmmaranan.com
+    wintile@nowsci.com
+    gTile@vibou
+    snaptile@muse83
+)
+
+if [ -t 1 ]; then
+    BOLD=$'\e[1m' GREEN=$'\e[32m' YELLOW=$'\e[33m' RED=$'\e[31m' RESET=$'\e[0m'
 else
-    INSTANCE_NAME="snapassist-test"
-    OTHER_INSTANCE="snapassist"
+    BOLD='' GREEN='' YELLOW='' RED='' RESET=''
 fi
-INSTALL_DIR="${DATA_HOME}/${INSTANCE_NAME}"
-APP_CONFIG_DIR="${CONFIG_HOME}/${INSTANCE_NAME}"
-ENV_FILE="${APP_CONFIG_DIR}/environment"
-SETTINGS_FILE="${APP_CONFIG_DIR}/settings.json"
-LOG_DIR="${INSTALL_DIR}/logs"
-BACKUP_BASE="${DATA_HOME}/snapassist-backups/${INSTANCE_NAME}"
-UNIT_NAME="${INSTANCE_NAME}.service"
-OTHER_UNIT="${OTHER_INSTANCE}.service"
-PYTHON_BIN="${SNAPASSIST_PYTHON:-python3}"
-RUNTIME="${SNAPASSIST_RUNTIME:-x11}"
-if [[ -z "${SNAPASSIST_RUNTIME:-}" && "${CHANNEL}" == "test" && "${SNAPASSIST_SKIP_SYSTEMD:-0}" != "1" ]]; then
-    desktop="${XDG_CURRENT_DESKTOP:-}"
-    if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || "${desktop,,}" == *gnome* ]]; then
-        RUNTIME="gnome"
+info() { printf '%s==>%s %s\n' "$BOLD$GREEN" "$RESET" "$*"; }
+warn() { printf '%swarning:%s %s\n' "$BOLD$YELLOW" "$RESET" "$*" >&2; }
+die()  { printf '%serror:%s %s\n' "$BOLD$RED" "$RESET" "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+download() { # url dest
+    if have curl; then
+        curl -fsSL --retry 3 -o "$2" "$1"
+    elif have wget; then
+        wget -q -O "$2" "$1"
+    else
+        die "need curl or wget to download the extension"
     fi
-fi
-if [[ "${RUNTIME}" != "x11" && "${RUNTIME}" != "gnome" ]]; then
-    echo "Error: SNAPASSIST_RUNTIME debe ser x11 o gnome." >&2
-    exit 2
-fi
-command -v "${PYTHON_BIN}" >/dev/null 2>&1 || {
-    echo "Error: no se encontró ${PYTHON_BIN}. Instala Python 3.11 o superior." >&2
-    exit 1
 }
 
-"${PYTHON_BIN}" -c 'import sys; raise SystemExit(sys.version_info < (3, 11))' || {
-    echo "Error: SnapAssist requiere Python 3.11 o superior." >&2
-    exit 1
+extract() { # zip destdir
+    if have unzip; then
+        unzip -qo "$1" -d "$2"
+    elif have bsdtar; then
+        bsdtar -xf "$1" -C "$2"
+    elif have python3; then
+        python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$1" "$2"
+    else
+        die "need gnome-extensions, unzip, bsdtar or python3 to unpack the extension"
+    fi
 }
 
-version="$("${PYTHON_BIN}" -c 'from pathlib import Path; import re, sys; text=(Path(sys.argv[1]) / "snapassist/__init__.py").read_text(); print(re.search(r"__version__\s*=\s*[\"'\''\"]([^\"'\''\"]+)", text).group(1))' "${SOURCE_DIR}" 2>/dev/null || printf 'unknown')"
-if [[ "${CHANNEL}" == "stable" && "${version}" =~ (dev|a|b|rc) && ${PROMOTE} -ne 1 ]]; then
-    echo "Error: ${version} es una versión de desarrollo; no se sobrescribirá stable." >&2
-    echo "Instálala con --channel test. Usa --promote solo tras aprobar U7/U8." >&2
-    exit 1
-fi
-if [[ -z "${SNAPASSIST_RUNTIME:-}" && "${CHANNEL}" == "stable" && "${version}" == 2.* && "${SNAPASSIST_SKIP_SYSTEMD:-0}" != "1" ]]; then
-    desktop="${XDG_CURRENT_DESKTOP:-}"
-    if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || "${desktop,,}" == *gnome* ]]; then
-        RUNTIME="gnome"
+enabled_list() { gsettings get org.gnome.shell enabled-extensions 2>/dev/null || echo "[]"; }
+is_enabled() { [[ "$(enabled_list)" == *"'$1'"* ]]; }
+
+enable_uuid() {
+    # gnome-extensions enable talks to the running shell, which on Wayland
+    # does not see newly installed extensions until the next login, so also
+    # write the setting directly.
+    gnome-extensions enable "$1" >/dev/null 2>&1 || true
+    local current
+    current=$(enabled_list)
+    if [[ "$current" != *"'$1'"* ]]; then
+        if [[ "$current" == "@as []" || "$current" == "[]" ]]; then
+            gsettings set org.gnome.shell enabled-extensions "['$1']"
+        else
+            gsettings set org.gnome.shell enabled-extensions "${current%]}, '$1']"
+        fi
     fi
-fi
-if [[ "${CHANNEL}" == "stable" && "${RUNTIME}" == "gnome" && "${version}" != 2.* ]]; then
-    echo "Error: el baseline estable anterior a 2.0 solo admite X11." >&2
-    exit 2
-fi
+}
 
-if [[ "${RUNTIME}" == "x11" ]] && ! "${PYTHON_BIN}" -c 'import tkinter' >/dev/null 2>&1; then
-    echo "Error: falta tkinter. En Zorin/Ubuntu instala python3-tk." >&2
-    exit 1
-fi
-
-if [[ "${RUNTIME}" == "gnome" ]] && ! /usr/bin/python3 -c 'import dbus; from gi.repository import GLib' >/dev/null 2>&1; then
-    echo "Error: el runtime GNOME requiere python3-dbus y python3-gi del sistema." >&2
-    exit 1
-fi
-
-if [[ "${SNAPASSIST_SKIP_SYSTEMD:-0}" != "1" ]]; then
-    if [[ "${RUNTIME}" == "x11" && "${XDG_SESSION_TYPE:-x11}" != "x11" ]]; then
-        echo "Error: SnapAssist todavía requiere una sesión X11 (sesión actual: ${XDG_SESSION_TYPE:-desconocida})." >&2
-        echo "Cierra sesión, selecciona una sesión con Xorg/X11 en la pantalla de acceso y vuelve a intentarlo." >&2
-        exit 1
+disable_uuid() {
+    gnome-extensions disable "$1" >/dev/null 2>&1 || true
+    local current
+    current=$(enabled_list)
+    if [[ "$current" == *"'$1'"* ]]; then
+        current=${current//", '$1'"/}
+        current=${current//"'$1', "/}
+        current=${current//"'$1'"/}
+        gsettings set org.gnome.shell enabled-extensions "$current"
     fi
-    if [[ -z "${DISPLAY:-}" ]]; then
-        echo "Error: DISPLAY no está definido. Ejecuta install.sh desde una terminal abierta dentro de tu sesión X11." >&2
-        exit 1
-    fi
-fi
+}
 
-install -d "${UNIT_DIR}" "${APP_CONFIG_DIR}" "${BIN_HOME}" "${BACKUP_BASE}"
-if [[ -d "${INSTALL_DIR}/snapassist" ]]; then
-    backup_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-    backup_dir="${BACKUP_BASE}/${backup_id}"
-    install -d "${backup_dir}/payload"
-    cp -a "${INSTALL_DIR}/snapassist" "${backup_dir}/payload/"
-    for backup_file in requirements.txt README.md LICENSE CHANGELOG.md pyproject.toml install-manifest; do
-        if [[ -f "${INSTALL_DIR}/${backup_file}" ]]; then
-            cp -a "${INSTALL_DIR}/${backup_file}" "${backup_dir}/payload/"
+turn_off_conflicts() {
+    local uuid off=()
+    for uuid in "${CONFLICTS[@]}"; do
+        if is_enabled "$uuid"; then
+            disable_uuid "$uuid"
+            off+=("$uuid")
         fi
     done
-    if [[ -f "${UNIT_DIR}/${UNIT_NAME}" ]]; then
-        cp -a "${UNIT_DIR}/${UNIT_NAME}" "${backup_dir}/${UNIT_NAME}"
-    fi
-fi
-install -d "${INSTALL_DIR}" "${LOG_DIR}"
-cp -a "${SOURCE_DIR}/snapassist" "${INSTALL_DIR}/"
-install -m 0644 "${SOURCE_DIR}/requirements.txt" "${INSTALL_DIR}/requirements.txt"
-install -m 0644 "${SOURCE_DIR}/README.md" "${INSTALL_DIR}/README.md"
-install -m 0644 "${SOURCE_DIR}/LICENSE" "${INSTALL_DIR}/LICENSE"
-install -m 0644 "${SOURCE_DIR}/CHANGELOG.md" "${INSTALL_DIR}/CHANGELOG.md"
-install -m 0644 "${SOURCE_DIR}/pyproject.toml" "${INSTALL_DIR}/pyproject.toml"
-unit_template="$(<"${SOURCE_DIR}/snapassist.service")"
-unit_template="${unit_template//@INSTALL_DIR@/${INSTALL_DIR}}"
-unit_template="${unit_template//@ENV_FILE@/${ENV_FILE}}"
-unit_template="${unit_template//@CONFLICT_UNIT@/${OTHER_UNIT}}"
-unit_template="${unit_template//@CHANNEL@/${CHANNEL}}"
-unit_template="${unit_template//@LOG_DIR@/${LOG_DIR}}"
-unit_template="${unit_template//@SETTINGS_FILE@/${SETTINGS_FILE}}"
-if [[ "${RUNTIME}" == "gnome" ]]; then
-    EXEC_START_PRE=""
-    EXEC_START="/usr/bin/python3 -m snapassist.gnome_main"
-else
-    EXEC_START_PRE="ExecStartPre=\"${INSTALL_DIR}/venv/bin/python\" -m snapassist.wait_for_x11"
-    EXEC_START="\"${INSTALL_DIR}/venv/bin/python\" -m snapassist.main"
-fi
-unit_template="${unit_template//@EXEC_START_PRE@/${EXEC_START_PRE}}"
-unit_template="${unit_template//@EXEC_START@/${EXEC_START}}"
-printf '%s\n' "${unit_template}" >"${UNIT_DIR}/${UNIT_NAME}"
-install -m 0755 "${SOURCE_DIR}/snapassist-channel" "${BIN_HOME}/snapassist-channel"
-install -m 0755 "${SOURCE_DIR}/snapassist-manage" "${BIN_HOME}/snapassist-manage"
-install -m 0755 "${SOURCE_DIR}/snapassist-status" "${BIN_HOME}/snapassist-status"
-install -m 0755 "${SOURCE_DIR}/snapassist-doctor" "${BIN_HOME}/snapassist-doctor"
+    [ ${#off[@]} -gt 0 ] || return 0
+    mkdir -p "$HELPER_DIR"
+    printf '%s\n' "${off[@]}" >> "$DISABLED_LIST"
+    sort -u -o "$DISABLED_LIST" "$DISABLED_LIST"
+    info "Turned off ${#off[@]} other tiling extension(s), which would fight over the same drags and keys:"
+    for uuid in "${off[@]}"; do echo "    $uuid"; done
+    echo "  Uninstalling SnapAssist with this script turns them back on."
+}
 
-EXTENSION_UUID=""
-if [[ ( "${CHANNEL}" == "test" || "${RUNTIME}" == "gnome" ) && -d "${SOURCE_DIR}/gnome-extension" ]]; then
-    if [[ "${CHANNEL}" == "test" ]]; then
-        EXTENSION_UUID="snapassist-test@oscaragredav"
+restore_conflicts() {
+    [ -f "$DISABLED_LIST" ] || return 0
+    local uuid
+    while IFS= read -r uuid; do
+        [ -n "$uuid" ] || continue
+        enable_uuid "$uuid"
+        echo "  Turned $uuid back on."
+    done < "$DISABLED_LIST"
+    rm -f "$DISABLED_LIST"
+}
+
+reload_hint() {
+    if [ "${XDG_SESSION_TYPE:-}" = "x11" ]; then
+        echo "  Restart GNOME Shell to load it: press Alt+F2, type r, press Enter."
     else
-        EXTENSION_UUID="snapassist@oscaragredav"
+        echo "  Log out and back in to load it (GNOME on Wayland only loads new extensions at login)."
+        echo "  To load it right now instead, see \"Load without logging out\" in the README."
     fi
-    EXTENSION_DIR="${DATA_HOME}/gnome-shell/extensions/${EXTENSION_UUID}"
-    install -d "${EXTENSION_DIR}"
-    cp -a "${SOURCE_DIR}/gnome-extension/." "${EXTENSION_DIR}/"
-    install -d "${EXTENSION_DIR}/protocol"
-    install -m 0644 \
-        "${SOURCE_DIR}/protocol/org.snapassist.Shell1.xml" \
-        "${EXTENSION_DIR}/protocol/org.snapassist.Shell1.xml"
-    if [[ "${CHANNEL}" == "stable" ]]; then
-        "${PYTHON_BIN}" -c 'import json, pathlib, sys; path=pathlib.Path(sys.argv[1]); value=json.loads(path.read_text()); value.update({"uuid":"snapassist@oscaragredav","name":"SnapAssist","description":"SnapAssist native integration for GNOME Shell 46","settings-schema":"org.snapassist.shell","snapassist-channel":"stable","version":20000}); path.write_text(json.dumps(value, indent=2) + "\n")' "${EXTENSION_DIR}/metadata.json"
-        cp "${EXTENSION_DIR}/schemas/org.snapassist.shell.test.gschema.xml" \
-            "${EXTENSION_DIR}/schemas/org.snapassist.shell.gschema.xml"
-        sed -i \
-            -e 's/org\.snapassist\.shell\.test/org.snapassist.shell/g' \
-            -e 's#/org/snapassist/shell/test/#/org/snapassist/shell/#g' \
-            "${EXTENSION_DIR}/schemas/org.snapassist.shell.gschema.xml"
-        rm "${EXTENSION_DIR}/schemas/org.snapassist.shell.test.gschema.xml"
+}
+
+install_helper() {
+    local ref="main" here
+    [ "$VERSION" = latest ] || ref="$VERSION"
+    here=$(dirname "${BASH_SOURCE[0]:-.}")
+    mkdir -p "$HELPER_DIR"
+    if [ -n "$LOCAL_ZIP" ] && [ -f "$here/scripts/hot-load.js" ]; then
+        cp "$here/scripts/hot-load.js" "$HELPER_DIR/hot-load.js"
+    elif ! download "$RAW_URL/$ref/scripts/hot-load.js" "$HELPER_DIR/hot-load.js"; then
+        warn "couldn't download the optional reload helper; everything else is installed"
     fi
-    if command -v glib-compile-schemas >/dev/null 2>&1; then
-        glib-compile-schemas --strict "${EXTENSION_DIR}/schemas"
+}
+
+uninstall() {
+    disable_uuid "$UUID"
+    if have gnome-extensions && gnome-extensions uninstall "$UUID" >/dev/null 2>&1; then
+        :
     fi
+    rm -rf "$EXT_DIR"
+    info "Removed $UUID."
+    restore_conflicts
+    rm -rf "$HELPER_DIR"
+    echo "  GNOME's own edge tiling and shortcuts come back as soon as the extension is turned off;"
+    echo "  the extension itself stays active in the current session until you log out."
+    exit 0
+}
+
+# ---------------------------------------------------------------------------
+
+VERSION="latest"
+LOCAL_ZIP=""
+ACTION=""
+KEEP_CONFLICTS=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --uninstall) ACTION=uninstall ;;
+        --version) VERSION="${2:?--version needs a tag, e.g. v1}"; shift ;;
+        --zip) LOCAL_ZIP="${2:?--zip needs a file}"; shift ;;
+        --keep-conflicts) KEEP_CONFLICTS=1 ;;
+        -h|--help)
+            cat <<'USAGE'
+Usage: install.sh [--uninstall] [--version vX] [--zip FILE] [--keep-conflicts]
+  (no options)       install or update to the latest release
+  --uninstall        remove the extension (turns back on tiling extensions
+                     this script turned off)
+  --version vX       install a specific release tag
+  --zip FILE         install from a local zip built by scripts/build.sh
+  --keep-conflicts   leave other tiling extensions (Tiling Assistant, …) on
+USAGE
+            exit 0 ;;
+        *) die "unknown option: $1" ;;
+    esac
+    shift
+done
+
+[ "$(id -u)" -ne 0 ] || die "run this as your normal user, not with sudo (it installs into your home folder)"
+have gsettings || die "gsettings not found; is this a GNOME desktop?"
+
+if [ -n "$ACTION" ]; then
+    uninstall
 fi
 
-commit="$(git -C "${SOURCE_DIR}" rev-parse --verify HEAD 2>/dev/null || printf 'unknown')"
-source_dirty="unknown"
-if git -C "${SOURCE_DIR}" diff --quiet --ignore-submodules HEAD 2>/dev/null && \
-   [[ -z "$(git -C "${SOURCE_DIR}" ls-files --others --exclude-standard 2>/dev/null)" ]]; then
-    source_dirty="false"
-elif git -C "${SOURCE_DIR}" rev-parse --verify HEAD >/dev/null 2>&1; then
-    source_dirty="true"
-fi
-{
-    printf 'channel=%s\n' "${CHANNEL}"
-    printf 'version=%s\n' "${version}"
-    printf 'commit=%s\n' "${commit}"
-    printf 'source_dirty=%s\n' "${source_dirty}"
-    printf 'installed_at_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf 'service=%s\n' "${UNIT_NAME}"
-    printf 'runtime=%s\n' "${RUNTIME}"
-    printf 'install_dir=%s\n' "${INSTALL_DIR}"
-    if [[ -n "${EXTENSION_UUID}" ]]; then
-        printf 'extension_uuid=%s\n' "${EXTENSION_UUID}"
+shell_major=""
+if have gnome-shell; then
+    shell_major=$(gnome-shell --version 2>/dev/null | grep -oE '[0-9]+' | head -n1 || true)
+    if [ -n "$shell_major" ] && [ "$shell_major" -lt "$MIN_SHELL" ]; then
+        die "GNOME Shell $shell_major is too old; version $MIN_SHELL or newer is required"
     fi
-} >"${INSTALL_DIR}/install-manifest"
-
-if [[ "${SNAPASSIST_SKIP_SYSTEMD:-0}" != "1" ]]; then
-    # La instancia systemd del usuario no siempre hereda estas variables del
-    # escritorio. Guardarlas evita asumir que el display necesariamente es :0.
-    {
-        printf 'DISPLAY=%q\n' "${DISPLAY}"
-        printf 'XDG_SESSION_TYPE=%q\n' "${XDG_SESSION_TYPE:-x11}"
-        if [[ -n "${XAUTHORITY:-}" ]]; then
-            printf 'XAUTHORITY=%q\n' "${XAUTHORITY}"
-        fi
-    } >"${ENV_FILE}"
-    chmod 0600 "${ENV_FILE}"
-fi
-
-if [[ "${SNAPASSIST_SKIP_PIP:-0}" != "1" && "${RUNTIME}" == "x11" ]]; then
-    if [[ ! -x "${INSTALL_DIR}/venv/bin/python" ]]; then
-        "${PYTHON_BIN}" -m venv "${INSTALL_DIR}/venv"
-    fi
-    "${INSTALL_DIR}/venv/bin/python" -m pip install --disable-pip-version-check \
-        --requirement "${INSTALL_DIR}/requirements.txt"
-fi
-
-if [[ "${SNAPASSIST_SKIP_SYSTEMD:-0}" != "1" ]]; then
-    command -v systemctl >/dev/null 2>&1 || {
-        echo "Error: systemctl no está disponible; no se puede activar el servicio." >&2
-        exit 1
-    }
-    systemctl --user daemon-reload
-    if [[ "${CHANNEL}" == "stable" ]]; then
-        if ! SNAPASSIST_DATA_HOME="${DATA_HOME}" \
-             SNAPASSIST_CONFIG_HOME="${CONFIG_HOME}" \
-             "${BIN_HOME}/snapassist-channel" stable; then
-            echo "Error: no se pudo activar de forma saludable el canal stable." >&2
-            journalctl --user -u "${UNIT_NAME}" -n 20 --no-pager >&2 || true
-            exit 1
-        fi
-    fi
-fi
-
-echo "SnapAssist instalado en ${INSTALL_DIR}"
-echo "Servicio: ${UNIT_DIR}/${UNIT_NAME}"
-if [[ "${CHANNEL}" == "stable" && "${SNAPASSIST_SKIP_SYSTEMD:-0}" != "1" ]]; then
-    echo "Estado: estable activo. Pulsa Super+Z para probarlo."
 else
-    echo "Canal ${CHANNEL} instalado. Actívalo con: ${BIN_HOME}/snapassist-channel ${CHANNEL}"
+    warn "gnome-shell not found on PATH; installing anyway"
 fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ -n "$LOCAL_ZIP" ]; then
+    cp "$LOCAL_ZIP" "$tmp/$ZIP_NAME"
+else
+    if [ "$VERSION" = latest ]; then
+        url="https://github.com/$REPO/releases/latest/download/$ZIP_NAME"
+    else
+        url="https://github.com/$REPO/releases/download/$VERSION/$ZIP_NAME"
+    fi
+    info "Downloading $url"
+    download "$url" "$tmp/$ZIP_NAME" || die "download failed"
+fi
+
+was_installed=0
+[ -d "$EXT_DIR" ] && was_installed=1
+
+if have gnome-extensions && gnome-extensions install --force "$tmp/$ZIP_NAME" 2>/dev/null; then
+    :
+else
+    rm -rf "$EXT_DIR"
+    mkdir -p "$EXT_DIR"
+    extract "$tmp/$ZIP_NAME" "$EXT_DIR"
+fi
+[ -f "$EXT_DIR/metadata.json" ] || die "install failed: $EXT_DIR/metadata.json is missing"
+
+# gnome-extensions compiles the settings schema itself; a plain unzip doesn't.
+if [ ! -f "$EXT_DIR/schemas/gschemas.compiled" ]; then
+    have glib-compile-schemas || die "glib-compile-schemas not found; install your distro's glib2 tools and run this again"
+    glib-compile-schemas "$EXT_DIR/schemas"
+fi
+
+enable_uuid "$UUID"
+install_helper
+[ "$KEEP_CONFLICTS" -eq 1 ] || turn_off_conflicts
+
+if [ "$(gsettings get org.gnome.shell disable-user-extensions 2>/dev/null)" = "true" ]; then
+    warn "user extensions are switched off on this system. Turn them on in the Extensions app,"
+    warn "or run: gsettings set org.gnome.shell disable-user-extensions false"
+fi
+
+if [ -n "$shell_major" ] && ! grep -q "\"$shell_major\"" "$EXT_DIR/metadata.json"; then
+    warn "this release isn't marked as supporting GNOME $shell_major yet, so GNOME may refuse to load it."
+    warn "Check https://github.com/$REPO/releases for a newer one."
+fi
+
+if [ "$was_installed" -eq 1 ]; then
+    info "Updated $NAME in $EXT_DIR"
+else
+    info "Installed $NAME to $EXT_DIR"
+fi
+reload_hint
+echo "  Then drag any window to a screen edge or corner, or press Super + arrow keys."
+echo "  Settings: open the Extensions app, or run: gnome-extensions prefs $UUID"
+echo
+echo "  Enjoying it? Star the repo and follow @Jire on GitHub for more free tools:"
+echo "    https://github.com/$REPO"

@@ -1,0 +1,176 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Jire */
+
+/*
+ * Accent colours are applied from JavaScript (they follow the system accent
+ * colour on every GNOME version); everything else lives here. The light
+ * variants use the .snapassist-light class, which JavaScript sets on the top-level
+ * actors when GNOME Shell uses its light style.
+ *
+ * The frosted glass (acrylic.js) draws its own drop shadow, around the glass
+ * only, from -snapassist-shadow (box-shadow syntax). A box-shadow here would also
+ * fall under the translucent glass and darken it unevenly.
+ */
+
+/* ---- Snap preview (while dragging) ------------------------------------ */
+
+.snapassist-preview {
+    border-width: 1px;
+    border-style: solid;
+    -snapassist-shadow: 0 6px 22px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* ---- Frosted panels: snap bar, layouts flyout, Snap Assist ------------- */
+
+.snapassist-bar,
+.snapassist-flyout-panel,
+.snapassist-assist {
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    -snapassist-shadow: 0 10px 32px 0 rgba(0, 0, 0, 0.38);
+}
+
+.snapassist-light .snapassist-bar,
+.snapassist-light .snapassist-flyout-panel,
+.snapassist-light .snapassist-assist {
+    border-color: rgba(0, 0, 0, 0.09);
+    -snapassist-shadow: 0 10px 32px 0 rgba(0, 0, 0, 0.16);
+}
+
+/* ---- Snap layout thumbnails -------------------------------------------- */
+
+.snapassist-zone {
+    background-color: rgba(255, 255, 255, 0.17);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 5px;
+    transition-duration: 110ms;
+}
+
+.snapassist-zone:hover {
+    background-color: rgba(255, 255, 255, 0.30);
+}
+
+.snapassist-light .snapassist-zone {
+    background-color: rgba(0, 0, 0, 0.07);
+    border-color: rgba(0, 0, 0, 0.11);
+}
+
+.snapassist-light .snapassist-zone:hover {
+    background-color: rgba(0, 0, 0, 0.14);
+}
+
+.snapassist-zone-number {
+    color: #ffffff;
+    font-size: 10.5pt;
+    font-weight: 700;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.snapassist-light .snapassist-zone-number {
+    color: #222226;
+    text-shadow: none;
+}
+
+.snapassist-zone:checked .snapassist-zone-number {
+    color: #ffffff;
+}
+
+.snapassist-layout-number {
+    color: #ffffff;
+    background-color: rgba(0, 0, 0, 0.62);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 10pt;
+    font-weight: 700;
+}
+
+/* ---- Layouts flyout (Super+Z) ------------------------------------------ */
+
+.snapassist-flyout-content {
+    padding: 14px;
+}
+
+/* The hint under the layouts. */
+.snapassist-flyout-title {
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 9.5pt;
+    font-weight: 600;
+    padding: 10px 2px 0 2px;
+}
+
+.snapassist-light .snapassist-flyout-title {
+    color: rgba(0, 0, 0, 0.62);
+}
+
+/* ---- Snap Assist --------------------------------------------------------- */
+
+.snapassist-card {
+    border-radius: 12px;
+    border: 2px solid transparent;
+    background-color: rgba(255, 255, 255, 0.07);
+    transition-duration: 120ms;
+}
+
+.snapassist-card:hover,
+.snapassist-card:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.snapassist-card:active {
+    background-color: rgba(255, 255, 255, 0.20);
+}
+
+.snapassist-light .snapassist-card {
+    background-color: rgba(0, 0, 0, 0.04);
+}
+
+.snapassist-light .snapassist-card:hover,
+.snapassist-light .snapassist-card:focus {
+    background-color: rgba(0, 0, 0, 0.09);
+}
+
+.snapassist-card-header {
+    spacing: 8px;
+    padding: 6px 6px 4px 10px;
+}
+
+.snapassist-card-title {
+    color: #ffffff;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+.snapassist-light .snapassist-card-title {
+    color: #222226;
+}
+
+.snapassist-card-close {
+    border-radius: 999px;
+    padding: 5px;
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.snapassist-card-close:hover {
+    background-color: #e01b24;
+}
+
+.snapassist-light .snapassist-card-close {
+    color: #222226;
+    background-color: rgba(0, 0, 0, 0.08);
+}
+
+.snapassist-light .snapassist-card-close:hover {
+    color: #ffffff;
+    background-color: #e01b24;
+}
+
+.snapassist-card-thumb-area {
+    padding: 2px 8px 8px 8px;
+}
+
+/* ---- Joint resize veil (frosted placeholder with the app icon) --------- */
+
+/* Square, no border, no shadow: it stands in for the window underneath. */
+.snapassist-veil {
+    border-width: 0;
+}

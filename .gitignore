@@ -22,3 +22,7 @@ htmlcov/
 !ROADMAP.md
 !docs/
 !docs/**/*.md
+dist/
+test-env/
+node_modules/
+install.sh.upstream
