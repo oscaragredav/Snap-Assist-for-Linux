@@ -84,8 +84,9 @@ Una lista vacía desactiva el atajo.
   apiladas `builtin:rows-halves`, `builtin:rows-two-thirds-top`,
   `builtin:rows-thirds`, `builtin:rows-half-and-quarters`,
   `builtin:rows-wide-center`. En cada pantalla se ofrecen solo las que
-  corresponden a su área útil (horizontal: 6 si el ancho ≥ 1850 px, si no 4;
-  vertical: sus equivalentes apiladas).
+  corresponden a su área útil (horizontal: las 6 de columnas; vertical: sus
+  equivalentes apiladas; no dependen del tamaño de la pantalla, y se ocultan con
+  `snapassist layouts disable <id>` o en *Plantillas*).
 - Personalizadas: `custom:<slug>`.
 
 ### Formato de `custom-layouts`

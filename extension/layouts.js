@@ -11,7 +11,7 @@
 //   custom:    `custom:<slug>` (from the `custom-layouts` JSON setting)
 // Ids of the old editor (`builtin:half-half`, …) are mapped by LEGACY_IDS.
 
-import {ALL_LAYOUTS, layoutsFor} from './geometry.js';
+import {ALL_LAYOUTS, allLayoutsFor} from './geometry.js';
 
 const BUILTIN_NAMES = {
     'halves': '1/2 : 1/2',
@@ -159,13 +159,13 @@ export function resizeZone(zones, index, geometry) {
 }
 
 /**
- * The layouts to offer on a screen: built-ins for the work area
- * (geometry.layoutsFor) plus valid custom templates, ordered by `layout-order`
+ * The layouts to offer on a screen: built-ins for the orientation
+ * (geometry.allLayoutsFor) plus valid custom templates, ordered by `layout-order`
  * and minus `disabled-layouts`. `settings` only needs get_string/get_strv.
  * Never throws and never returns an empty list. → [{id, name, zones}]
  */
 export function effectiveLayouts(workArea, settings) {
-    const layouts = layoutsFor(workArea).map(layout => ({
+    const layouts = allLayoutsFor(workArea).map(layout => ({
         id: `builtin:${layout.id}`,
         name: BUILTIN_NAMES[layout.id] ?? layout.id,
         zones: layout.zones.map(zone => ({...zone})),

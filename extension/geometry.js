@@ -314,6 +314,17 @@ export const ALL_LAYOUTS = Object.freeze([
 ]);
 
 /** Layout templates for a work area (logical pixels). */
+/**
+ * Every built-in layout that suits the orientation, whatever the screen size.
+ * The user hides the ones they do not want (`disabled-layouts`); small
+ * screens are not limited to four any more.
+ */
+export function allLayoutsFor(workArea) {
+    return isPortrait(workArea)
+        ? [ROWS_HALVES, ROWS_TWO_THIRDS, ROWS_THIRDS, ROWS_HALF_QUARTERS, QUARTERS, ROWS_WIDE_CENTER]
+        : [HALVES, TWO_THIRDS, THIRDS, HALF_QUARTERS, QUARTERS, WIDE_CENTER];
+}
+
 export function layoutsFor(workArea) {
     if (isPortrait(workArea)) {
         return workArea.height >= LARGE_SCREEN

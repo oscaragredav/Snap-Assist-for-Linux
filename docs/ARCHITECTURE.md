@@ -182,8 +182,9 @@ de tamaño, ventanas con tamaño mínimo).
 
 - Todo se calcula por **monitor lógico**: `Snapper.workArea(monitor, win)` usa
   el área de trabajo del espacio de la ventana; las plantillas dependen de ese
-  área (`geometry.layoutsFor`: orientación vertical/horizontal y 1850 px
-  efectivos para ofrecer seis o cuatro plantillas).
+  área (`geometry.allLayoutsFor`: orientación vertical u horizontal; los seis
+  integrados de esa orientación se ofrecen en cualquier tamaño de pantalla y el
+  usuario oculta los que no quiera).
 - `preview.monitorScale(i)` devuelve la escala efectiva del monitor
   (`global.display.get_monitor_scale`, con respaldo a la del *stage*); la usan
   los umbrales de arrastre, la barra y la vista previa.

@@ -125,3 +125,9 @@ if (effectiveLayouts(wide, {get_string() { throw new Error('x'); }, get_strv() {
     throw new Error('settings errors tolerated');
 
 print('GNOME settings document tests passed');
+
+// Small screens get every built-in too (the user hides what they do not want).
+const small = effectiveLayouts({x: 0, y: 0, width: 1366, height: 768}, fake());
+if (small.length !== 6)
+    throw new Error(`pantalla pequeña: se esperaban 6 layouts, hay ${small.length}`);
+console.log('small-screen layouts ok');
