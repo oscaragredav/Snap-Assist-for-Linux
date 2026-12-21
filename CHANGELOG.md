@@ -45,6 +45,15 @@ distribuye bajo GPL-3.0-only). Decisión en
   (`TESTING.md`, `FUTURE.md`, ADR 0002).
 
 ### Changed
+- `Super+Alt+↑` / `Super+Alt+↓` maximizan y minimizan la ventana activa (antes la
+  encajaban en la mitad superior/inferior). Las acciones se llaman ahora
+  `maximize-window` y `minimize-window`.
+- Los seis layouts integrados de cada orientación se ofrecen en cualquier tamaño
+  de pantalla (antes, por debajo de 1850 px solo cuatro).
+- *Preferencias → Plantillas* lista solo los layouts que aplican: los apilados
+  (`rows-*`) solo aparecen si hay un monitor vertical conectado.
+- Snap Assist y el encaje aceptan diálogos modales sin ventana padre (p. ej. la
+  ventana de preferencias de una extensión) como candidatas.
 
 - La arquitectura pasa de daemon Python + extensión por D-Bus a una única
   extensión; la configuración pasa de `settings.json` a GSettings.

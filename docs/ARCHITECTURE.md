@@ -137,7 +137,7 @@ Tras colocar una ventana (arrastre, plantilla o teclado) se llama a
 - **Snap Assist tras teclado**: se abre cuando se suelta `Super`
   (`_assistWhenSuperReleased` sondea el modificador cada 40 ms), de modo que se
   pueden encadenar varias flechas.
-- **`snap-top-half` / `snap-bottom-half`**: atajos propios (`Main.wm.addKeybinding`).
+- **`maximize-window` / `minimize-window`**: atajos propios (`Main.wm.addKeybinding`).
   Mientras corre la extensión toma a GNOME `shift-overview-up/down`
   (`org.gnome.shell.keybindings`) y los restaura al salir; los valores
   originales se guardan en `saved-shell-keybindings`.

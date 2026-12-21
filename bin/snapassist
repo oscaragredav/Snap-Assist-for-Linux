@@ -13,7 +13,7 @@ TOOLS_DIR="$DATA_HOME/snapassist-tools"
 SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 SELF_DIR="$(dirname "$SELF")"
 CONFLICTS="tiling-assistant@ubuntu.com tiling-assistant@leleat-on-github tilingshell@ferrarodomenico.com pop-shell@system76.com forge@jmmaranan.com wintile@nowsci.com gTile@vibou snaptile@muse83"
-ACTIONS="show-snap-layouts snap-top-half snap-bottom-half focus-group"
+ACTIONS="show-snap-layouts maximize-window minimize-window focus-group"
 
 if [ -t 1 ]; then
     B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' Z=$'\e[0m'
@@ -98,7 +98,7 @@ Uso con el ratón:
 
 Atajos de teclado (los cuatro primeros se pueden cambiar con `shortcuts set`):
   Super+Z              Abre los layouts            (show-snap-layouts)
-  Super+Alt+↑ / ↓      Mitad superior / inferior   (snap-top-half / snap-bottom-half)
+  Super+Alt+↑ / ↓      Maximiza / minimiza la ventana activa (maximize-window / minimize-window)
   Super+Alt+Tab        Trae el grupo al frente     (focus-group)
   Super+←/→/↑/↓        Mitades, cuartos, maximizar, restaurar, minimizar y
                        mover al monitor vecino, como Win+flechas (fijos)
@@ -146,8 +146,8 @@ Uso: snapassist shortcuts <subcomando>
   reset [acción]                     Restaura el valor por defecto (todos sin acción)
 Acciones (atajo por defecto):
   show-snap-layouts   Super+Z          Abre los layouts
-  snap-top-half       Super+Alt+↑      Encaja en la mitad superior
-  snap-bottom-half    Super+Alt+↓      Encaja en la mitad inferior
+  maximize-window     Super+Alt+↑      Maximiza la ventana activa
+  minimize-window     Super+Alt+↓      Minimiza la ventana activa
   focus-group         Super+Alt+Tab    Trae al frente el grupo de la ventana activa
 TXT
     ;;
@@ -289,7 +289,7 @@ read -r -d '' PY_LIB <<'PY' || true
 import json, os, re, subprocess, sys, ast
 
 SCHEMA = os.environ["SA_SCHEMA"]; SCHEMADIR = os.environ["SA_SCHEMADIR"]; EXT = os.environ["SA_EXT"]
-ACTIONS = ["show-snap-layouts", "snap-top-half", "snap-bottom-half", "focus-group"]
+ACTIONS = ["show-snap-layouts", "maximize-window", "minimize-window", "focus-group"]
 FALLBACK_BUILTINS = [("builtin:halves", "1/2 : 1/2"), ("builtin:two-thirds-left", "2/3 : 1/3"),
     ("builtin:thirds", "1/3 : 1/3 : 1/3"), ("builtin:half-and-quarters", "1/2 : 1/4 : 1/4"),
     ("builtin:quarters", "1/4 : 1/4 : 1/4 : 1/4"), ("builtin:wide-center", "1/4 : 1/2 : 1/4")]

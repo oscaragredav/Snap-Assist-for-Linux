@@ -15,7 +15,7 @@
 //                bottom-left quarter → left half
 //   Super+Down   maximized → restored → minimized; left half → bottom-left
 //                quarter → minimized; top-left quarter → left half
-//   Super+Alt+Up / Super+Alt+Down   top / bottom half
+//   Super+Alt+Up / Super+Alt+Down   maximize / minimize the focused window
 //
 // Snap Assist opens once Super is released, so the arrows can be pressed
 // several times in a row first, as on Windows.
@@ -44,8 +44,8 @@ const OVERRIDES = {
 // overview): while we run, we take those keys from them.
 const SHELL_KEYBINDINGS = 'org.gnome.shell.keybindings';
 const TAKEOVER = {
-    'snap-top-half': 'shift-overview-up',
-    'snap-bottom-half': 'shift-overview-down',
+    'maximize-window': 'shift-overview-up',
+    'minimize-window': 'shift-overview-down',
 };
 
 /** '<Alt><Super>Up' and '<Super><Mod1>up' are the same accelerator. */
@@ -100,18 +100,18 @@ export class KeyboardController {
         this._shellKeys = new Gio.Settings({schema_id: SHELL_KEYBINDINGS});
         this._takeOverShellKeys();
         ext.settings.connectObject(
-            'changed::snap-top-half', () => this._retakeShellKeys(),
-            'changed::snap-bottom-half', () => this._retakeShellKeys(),
+            'changed::maximize-window', () => this._retakeShellKeys(),
+            'changed::minimize-window', () => this._retakeShellKeys(),
             this);
 
         const modes = Shell.ActionMode.NORMAL;
         const flags = Meta.KeyBindingFlags.IGNORE_AUTOREPEAT;
         Main.wm.addKeybinding('show-snap-layouts', ext.settings, flags, modes,
             () => ext.flyout.toggle(global.display.focus_window));
-        Main.wm.addKeybinding('snap-top-half', ext.settings, flags, modes,
-            () => this._halfVertical(global.display.focus_window, 'top'));
-        Main.wm.addKeybinding('snap-bottom-half', ext.settings, flags, modes,
-            () => this._halfVertical(global.display.focus_window, 'bottom'));
+        Main.wm.addKeybinding('maximize-window', ext.settings, flags, modes,
+            () => this._maximizeFocused(global.display.focus_window));
+        Main.wm.addKeybinding('minimize-window', ext.settings, flags, modes,
+            () => this._minimizeFocused(global.display.focus_window));
         // Super+Alt+Tab: bring the active window's whole snap group forward.
         Main.wm.addKeybinding('focus-group', ext.settings, Meta.KeyBindingFlags.NONE, modes,
             () => this._focusGroup());
@@ -121,8 +121,8 @@ export class KeyboardController {
         this._cancelAssistWait();
         this._ext.settings.disconnectObject(this);
         Main.wm.removeKeybinding('show-snap-layouts');
-        Main.wm.removeKeybinding('snap-top-half');
-        Main.wm.removeKeybinding('snap-bottom-half');
+        Main.wm.removeKeybinding('maximize-window');
+        Main.wm.removeKeybinding('minimize-window');
         Main.wm.removeKeybinding('focus-group');
         this._restoreBuiltins();
         this._restoreShellKeys();
@@ -219,7 +219,7 @@ export class KeyboardController {
             return false;
         this._ext.dismissUi();
         if (alt && (dir === 'up' || dir === 'down'))
-            this._halfVertical(win, dir === 'up' ? 'top' : 'bottom');
+            dir === 'up' ? this._maximizeFocused(win) : this._minimizeFocused(win);
         else if (!alt && this._ext.settings.get_boolean('keyboard-snapping') && isSnappable(win))
             this._step(dir, win);
         else
@@ -402,14 +402,22 @@ export class KeyboardController {
             this._ext.log('focus-group: the active window is not in a group');
     }
 
-    _halfVertical(win, which) {
-        this._ext.log(`key ${which} half for "${win?.get_title()}"`);
+    /** Super+Alt+Up: maximize the focused window (through the snapper, so it can be restored). */
+    _maximizeFocused(win) {
+        this._ext.log(`key maximize for "${win?.get_title()}"`);
         if (!win || !isSnappable(win) || Main.overview.visible)
             return;
         this._ext.dismissUi();
-        const record = this._ext.snapper.snap(win, G.ZONES[which], win.get_monitor());
-        if (record)
-            this._assistWhenSuperReleased(record);
+        this._ext.snapper.maximize(win, win.get_monitor());
+    }
+
+    /** Super+Alt+Down: minimize the focused window. */
+    _minimizeFocused(win) {
+        this._ext.log(`key minimize for "${win?.get_title()}"`);
+        if (!win || Main.overview.visible || !win.can_minimize())
+            return;
+        this._ext.dismissUi();
+        win.minimize();
     }
 
     // -- Snap Assist after keyboard snaps ------------------------------------

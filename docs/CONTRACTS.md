@@ -22,7 +22,7 @@ archivos. Se conserva como guía de acoplamiento:
 Esquema `org.gnome.shell.extensions.snapassist`. Referencia completa de claves,
 tipos y valores por defecto en [`configuration.md`](configuration.md). Los
 valores por defecto de los atajos son: `show-snap-layouts` = `<Super>z`,
-`snap-top-half` = `<Super><Alt>Up`, `snap-bottom-half` = `<Super><Alt>Down`,
+`maximize-window` = `<Super><Alt>Up`, `minimize-window` = `<Super><Alt>Down`,
 `focus-group` = `<Super><Alt>Tab`.
 
 ## Ids de plantillas

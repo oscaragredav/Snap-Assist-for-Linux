@@ -127,8 +127,8 @@ function illustration() {
 const SHORTCUT_ROWS = [
     ['show-snap-layouts', 'Mostrar layouts', 'Abre las plantillas para la ventana activa; luego pulsa los números', '<Super>z'],
     ['focus-group', 'Traer el grupo de ventanas al frente', 'Sube a primer plano todas las ventanas ajustadas junto a la activa', '<Super><Alt>Tab'],
-    ['snap-top-half', 'Ajustar a la mitad superior', 'GNOME usa Super + Alt + ↑ para recorrer la vista de actividades', '<Super><Alt>Up'],
-    ['snap-bottom-half', 'Ajustar a la mitad inferior', 'GNOME usa Super + Alt + ↓ para recorrer la vista de actividades', '<Super><Alt>Down'],
+    ['maximize-window', 'Maximizar la ventana', 'GNOME usa Super + Alt + ↑ para recorrer la vista de actividades', '<Super><Alt>Up'],
+    ['minimize-window', 'Minimizar la ventana', 'GNOME usa Super + Alt + ↓ para recorrer la vista de actividades', '<Super><Alt>Down'],
 ];
 
 // Combinaciones fijas del modo «Super + flechas».
@@ -516,13 +516,36 @@ export default class SnapAssistPreferences extends ExtensionPreferences {
         return page;
     }
 
+    /**
+     * Layouts that apply to this setup: stacked built-ins (rows-*) only exist
+     * for portrait screens, so they are listed only when one is connected.
+     * Custom templates are always listed.
+     */
+    _visibleLayoutIds() {
+        let portrait = false;
+        try {
+            const monitors = Gdk.Display.get_default().get_monitors();
+            for (let i = 0; i < monitors.get_n_items(); i++) {
+                const g = monitors.get_item(i).get_geometry();
+                if (g.height > g.width)
+                    portrait = true;
+            }
+        } catch (e) {
+            portrait = false;
+        }
+        return this._doc.layout_order.filter(id =>
+            portrait || !id.startsWith('builtin:rows-') ||
+            this._doc.custom_layouts.some(l => l.id === id));
+    }
+
     _renderLayouts() {
         for (const row of this._layoutRows)
             this._layoutGroup.remove(row);
         this._layoutRows = [];
         const doc = this._doc;
-        const enabledCount = doc.layout_order.length - doc.disabled_layouts.length;
-        doc.layout_order.forEach((id, index) => {
+        const visible = this._visibleLayoutIds();
+        const enabledCount = visible.filter(id => !doc.disabled_layouts.includes(id)).length;
+        visible.forEach((id, index) => {
             const custom = doc.custom_layouts.find(l => l.id === id);
             const zones = Layouts.layoutZones(doc, id);
             const row = new Adw.ActionRow({
@@ -546,7 +569,7 @@ export default class SnapAssistPreferences extends ExtensionPreferences {
                 row.add_suffix(b);
             };
             button('go-up-symbolic', 'Subir', index > 0, () => this._moveLayout(id, -1));
-            button('go-down-symbolic', 'Bajar', index < doc.layout_order.length - 1, () => this._moveLayout(id, 1));
+            button('go-down-symbolic', 'Bajar', index < visible.length - 1, () => this._moveLayout(id, 1));
             if (custom) {
                 button('document-edit-symbolic', 'Editar', true, () => this._editorDialog(custom));
                 button('edit-copy-symbolic', 'Duplicar', true, () => this._editorDialog(id, true));
@@ -608,10 +631,13 @@ export default class SnapAssistPreferences extends ExtensionPreferences {
 
     _moveLayout(id, offset) {
         this._commit(doc => {
-            const from = doc.layout_order.indexOf(id);
-            const to = from + offset;
-            if (to < 0 || to >= doc.layout_order.length)
+            // Swap with the neighbour that is actually listed, skipping hidden ones.
+            const visible = this._visibleLayoutIds();
+            const neighbour = visible[visible.indexOf(id) + offset];
+            if (neighbour === undefined)
                 return;
+            const from = doc.layout_order.indexOf(id);
+            const to = doc.layout_order.indexOf(neighbour);
             [doc.layout_order[from], doc.layout_order[to]] = [doc.layout_order[to], doc.layout_order[from]];
         });
     }

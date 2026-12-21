@@ -47,7 +47,10 @@ export function isSnappable(win) {
     if (!win || win.is_override_redirect?.())
         return false;
     const type = win.get_window_type();
-    if (type !== Meta.WindowType.NORMAL && type !== Meta.WindowType.DIALOG)
+    // A modal dialog with no parent window (e.g. an app's preferences window)
+    // is a window of its own and can be snapped like any other.
+    const standaloneModal = type === Meta.WindowType.MODAL_DIALOG && !win.get_transient_for();
+    if (type !== Meta.WindowType.NORMAL && type !== Meta.WindowType.DIALOG && !standaloneModal)
         return false;
     if (win.is_attached_dialog?.() || win.is_fullscreen())
         return false;

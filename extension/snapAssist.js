@@ -574,7 +574,7 @@ export class SnapAssist {
             !s.used.has(win) &&
             !snappedHere.has(win) &&
             !win.is_skip_taskbar() &&
-            win.get_window_type() === Meta.WindowType.NORMAL &&
+            (win.get_window_type() === Meta.WindowType.NORMAL || !win.get_transient_for()) &&
             isSnappable(win) &&
             !!win.get_compositor_private());
     }

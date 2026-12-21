@@ -8,7 +8,7 @@ Toda la configuración de SnapAssist 2.0 está en **GSettings**, esquema
 preferencias (`snapassist prefs` o la app Extensiones), con la CLI
 (`snapassist layouts …`, `snapassist shortcuts …`) o directamente con
 `gsettings`. La extensión reacciona a los cambios de `debug`, `animations`,
-`keyboard-snapping`, `snap-top-half` y `snap-bottom-half` al instante; el resto
+`keyboard-snapping`, `maximize-window` y `minimize-window` al instante; el resto
 de claves se leen cuando se necesitan (la barra reconstruye sus plantillas si
 cambian).
 
@@ -44,8 +44,8 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/snapassist@oscaragre
 |---|---|---|---|
 | `keyboard-snapping` | bool | `true` | `Super`+flechas estilo Windows 11 (sustituye el comportamiento de los atajos de GNOME). |
 | `show-snap-layouts` | strv | `['<Super>z']` | Abre las plantillas para la ventana activa. |
-| `snap-top-half` | strv | `['<Super><Alt>Up']` | Mitad superior. |
-| `snap-bottom-half` | strv | `['<Super><Alt>Down']` | Mitad inferior. |
+| `maximize-window` | strv | `['<Super><Alt>Up']` | Maximiza la ventana activa. |
+| `minimize-window` | strv | `['<Super><Alt>Down']` | Minimiza la ventana activa. |
 | `focus-group` | strv | `['<Super><Alt>Tab']` | Trae al frente el grupo de la ventana activa. |
 
 Una lista vacía desactiva el atajo.
@@ -155,8 +155,8 @@ snapassist shortcuts reset [acción]
   `disable`.
 - `export` escribe solo las personalizadas; `import` fusiona por id
   (`--replace` sustituye todas) y no importa nada si alguna es inválida.
-- Acciones de `shortcuts`: `show-snap-layouts`, `snap-top-half`,
-  `snap-bottom-half`, `focus-group`. Acepta `'<Super>z'` o `Super+Alt+Tab`, y
+- Acciones de `shortcuts`: `show-snap-layouts`, `maximize-window`,
+  `minimize-window`, `focus-group`. Acepta `'<Super>z'` o `Super+Alt+Tab`, y
   avisa si el acelerador ya lo usa GNOME u otra acción.
 
 ## Migración desde el `settings.json` del daemon

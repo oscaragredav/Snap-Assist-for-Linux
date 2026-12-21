@@ -133,8 +133,8 @@ Definidos en el esquema GSettings (se pueden cambiar en Preferencias →
 | Atajo | Acción (clave) |
 |---|---|
 | `Super+Z` | Abrir las plantillas para la ventana activa (`show-snap-layouts`) |
-| `Super+Alt+↑` | Mitad superior (`snap-top-half`) |
-| `Super+Alt+↓` | Mitad inferior (`snap-bottom-half`) |
+| `Super+Alt+↑` | Maximizar la ventana activa (`maximize-window`) |
+| `Super+Alt+↓` | Minimizar la ventana activa (`minimize-window`) |
 | `Super+Alt+Tab` | Traer al frente el grupo de la ventana activa (`focus-group`) |
 
 Además, con `keyboard-snapping` activo (por defecto), las teclas que GNOME ya

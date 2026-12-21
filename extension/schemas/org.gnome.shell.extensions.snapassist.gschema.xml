@@ -48,13 +48,13 @@
       <default><![CDATA[['<Super>z']]]></default>
       <summary>Shortcut that opens the snap layouts for the focused window</summary>
     </key>
-    <key name="snap-top-half" type="as">
+    <key name="maximize-window" type="as">
       <default><![CDATA[['<Super><Alt>Up']]]></default>
-      <summary>Shortcut that snaps the focused window to the top half</summary>
+      <summary>Shortcut that maximizes the focused window</summary>
     </key>
-    <key name="snap-bottom-half" type="as">
+    <key name="minimize-window" type="as">
       <default><![CDATA[['<Super><Alt>Down']]]></default>
-      <summary>Shortcut that snaps the focused window to the bottom half</summary>
+      <summary>Shortcut that minimizes the focused window</summary>
     </key>
 
     <key name="snap-bar-delay-ms" type="i">
