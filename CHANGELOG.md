@@ -45,6 +45,9 @@ distribuye bajo GPL-3.0-only). Decisión en
   (`TESTING.md`, `FUTURE.md`, ADR 0002).
 
 ### Changed
+- Preferencias rediseñadas: la página *General* pasa a *Ajustes*, agrupada por tema
+  y sin la ilustración ni los enlaces de «informar de un problema» y «código
+  fuente». No cambia ningún ajuste.
 - `Super+Alt+↑` / `Super+Alt+↓` maximizan y minimizan la ventana activa (antes la
   encajaban en la mitad superior/inferior). Las acciones se llaman ahora
   `maximize-window` y `minimize-window`.

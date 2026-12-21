@@ -25,104 +25,6 @@ const CONFLICTS = {
     'snaptile@muse83': 'SnapTile',
 };
 
-/** A little picture of what the extension does, in the system accent colour. */
-function illustration() {
-    const style = Adw.StyleManager.get_default();
-    const area = new Gtk.DrawingArea({
-        content_width: 380,
-        content_height: 190,
-        halign: Gtk.Align.CENTER,
-        margin_top: 6,
-        margin_bottom: 12,
-    });
-    const round = (cr, x, y, w, h, r) => {
-        cr.newSubPath();
-        cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
-        cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
-        cr.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
-        cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
-        cr.closePath();
-    };
-    area.set_draw_func((a, cr, width, height) => {
-        const dark = style.dark;
-        const accent = style.get_accent_color_rgba?.() ?? null;
-        const [ar, ag, ab] = accent ? [accent.red, accent.green, accent.blue] : [0.21, 0.52, 0.89];
-        const W = 360, H = 180;
-        const ox = (width - W) / 2, oy = (height - H) / 2;
-        // Screen
-        round(cr, ox, oy, W, H, 12);
-        cr.setSourceRGB(...(dark ? [0.16, 0.16, 0.18] : [0.88, 0.89, 0.92]));
-        cr.fillPreserve();
-        cr.setSourceRGBA(...(dark ? [1, 1, 1, 0.10] : [0, 0, 0, 0.10]));
-        cr.setLineWidth(1);
-        cr.stroke();
-        const pad = 6, top = oy + pad, left = ox + pad, w = W - 2 * pad, h = H - 2 * pad;
-        const win = (x, y, ww, hh, shadow) => {
-            if (shadow) {
-                round(cr, x + 1, y + 3, ww, hh, 6);
-                cr.setSourceRGBA(0, 0, 0, dark ? 0.45 : 0.18);
-                cr.fill();
-            }
-            round(cr, x, y, ww, hh, 6);
-            cr.setSourceRGB(...(dark ? [0.24, 0.24, 0.27] : [0.99, 0.99, 1]));
-            cr.fill();
-            cr.rectangle(x, y + 12, ww, 0.8);
-            cr.setSourceRGBA(...(dark ? [1, 1, 1, 0.08] : [0, 0, 0, 0.08]));
-            cr.fill();
-            for (let i = 0; i < 3; i++) {
-                round(cr, x + 8, y + 22 + i * 12, ww * (0.7 - i * 0.15), 5, 2.5);
-                cr.setSourceRGBA(...(dark ? [1, 1, 1, 0.13] : [0, 0, 0, 0.10]));
-                cr.fill();
-            }
-        };
-        // Everything on the screen is clipped to it.
-        cr.save();
-        round(cr, ox, oy, W, H, 12);
-        cr.clip();
-        // A window snapped to the left half.
-        win(left, top, w / 2 - 2, h, false);
-        // The frosted preview: top-right quarter.
-        const px = left + w / 2 + 4, py = top + 4, pw = w / 2 - 8, ph = h / 2 - 6;
-        round(cr, px, py, pw, ph, 7);
-        cr.setSourceRGBA(ar, ag, ab, 0.28);
-        cr.fillPreserve();
-        cr.setSourceRGBA(ar, ag, ab, 0.9);
-        cr.setLineWidth(1.2);
-        cr.stroke();
-        // The window being dragged into that corner.
-        const dx = px + pw - 70, dy = py + 18;
-        win(dx, dy, 96, 64, true);
-        // Pointer on its title bar.
-        const cx = dx + 60, cy = dy + 6;
-        cr.moveTo(cx, cy);
-        cr.lineTo(cx, cy + 15);
-        cr.lineTo(cx + 4, cy + 11);
-        cr.lineTo(cx + 7, cy + 17);
-        cr.lineTo(cx + 9.5, cy + 16);
-        cr.lineTo(cx + 6.5, cy + 10);
-        cr.lineTo(cx + 11, cy + 10);
-        cr.closePath();
-        cr.setSourceRGB(1, 1, 1);
-        cr.fillPreserve();
-        cr.setSourceRGB(0.1, 0.1, 0.1);
-        cr.setLineWidth(1);
-        cr.stroke();
-        cr.restore();
-        // The snap bar peeking from the top.
-        round(cr, ox + W / 2 - 44, oy - 3, 88, 9, 4.5);
-        cr.setSourceRGBA(...(dark ? [0.32, 0.32, 0.36, 1] : [0.99, 0.99, 1, 1]));
-        cr.fillPreserve();
-        cr.setSourceRGBA(...(dark ? [1, 1, 1, 0.12] : [0, 0, 0, 0.14]));
-        cr.setLineWidth(1);
-        cr.stroke();
-        cr.$dispose();
-    });
-    style.connect('notify::dark', () => area.queue_draw());
-    style.connect('notify::accent-color-rgba', () => area.queue_draw());
-    return area;
-}
-
-
 // Atajos configurables: [clave, título, descripción, valor predeterminado].
 const SHORTCUT_ROWS = [
     ['show-snap-layouts', 'Mostrar layouts', 'Abre las plantillas para la ventana activa; luego pulsa los números', '<Super>z'],
@@ -389,52 +291,52 @@ export default class SnapAssistPreferences extends ExtensionPreferences {
     _generalPage() {
         const settings = this._settings;
         const page = new Adw.PreferencesPage({
-            title: 'General',
-            icon_name: 'view-grid-symbolic',
+            title: 'Ajustes',
+            icon_name: 'preferences-system-symbolic',
         });
-
-        const hero = new Adw.PreferencesGroup();
-        hero.add(illustration());
-        page.add(hero);
 
         this._addConflicts(page);
 
-        const snap = new Adw.PreferencesGroup({
-            title: 'Ajuste de ventanas',
-            description: 'Arrastra una ventana a un lado de la pantalla para ocupar la mitad, a una esquina para un cuarto, ' +
-                'o arriba para maximizar. El ajuste a bordes de GNOME se desactiva mientras esto esté activo.',
-        });
-        page.add(snap);
-        this._bindSwitch(snap, 'snap-on-drag', 'Ajustar al arrastrar',
-            'Arrastra una ventana por su barra de título a un borde o esquina de la pantalla');
-        const near = this._bindSwitch(snap, 'snap-before-edge',
-            'Ajustar sin llegar hasta el borde de la pantalla',
-            'También facilita ajustar en un borde compartido con otro monitor');
-        const bar = this._bindSwitch(snap, 'snap-layouts-on-drag',
-            'Mostrar los layouts al arrastrar una ventana a la parte superior',
-            'Suelta la ventana sobre una zona del layout para ajustarla ahí');
+        // -- Arrastrar ventanas
+        const drag = new Adw.PreferencesGroup({title: 'Arrastrar ventanas'});
+        page.add(drag);
+        this._bindSwitch(drag, 'snap-on-drag', 'Encajar al arrastrar',
+            'Bordes: mitad · esquinas: cuarto · arriba: maximizar');
+        const near = this._bindSwitch(drag, 'snap-before-edge', 'Detectar antes de llegar al borde',
+            'Útil con varios monitores');
+        settings.bind('snap-on-drag', near, 'sensitive', Gio.SettingsBindFlags.GET);
+
+        // -- Barra de layouts
+        const bar = new Adw.PreferencesGroup({title: 'Barra de layouts'});
+        page.add(bar);
+        const barSwitch = this._bindSwitch(bar, 'snap-layouts-on-drag', 'Mostrar al arrastrar hacia arriba',
+            'Suelta la ventana sobre una zona para encajarla');
+        settings.bind('snap-on-drag', barSwitch, 'sensitive', Gio.SettingsBindFlags.GET);
         const delay = new Adw.SpinRow({
-            title: 'Retardo de la barra de layouts',
-            subtitle: 'En milisegundos. 0 la muestra al instante, sin esperar',
+            title: 'Espera antes de abrirla',
+            subtitle: 'Milisegundos; 0 = al instante',
             adjustment: new Gtk.Adjustment({lower: 0, upper: 2000, step_increment: 50, page_increment: 250}),
         });
         settings.bind('snap-bar-delay-ms', delay, 'value', Gio.SettingsBindFlags.DEFAULT);
-        snap.add(delay);
-        this._bindSwitch(snap, 'snap-assist', 'Sugerir qué ajustar al lado al ajustar una ventana',
-            'Las sugerencias muestran tus otras ventanas en el espacio que queda libre');
-        this._bindSwitch(snap, 'snap-fill', 'Rellenar el espacio disponible al ajustar una ventana',
-            'Si la ventana vecina cambió de tamaño, la nueva ocupa exactamente lo que queda');
-        this._bindSwitch(snap, 'joint-resize', 'Redimensionar juntas las ventanas ajustadas contiguas',
-            'Arrastra la línea entre ventanas ajustadas para cambiarlas a la vez');
-        for (const row of [near, bar])
-            settings.bind('snap-on-drag', row, 'sensitive', Gio.SettingsBindFlags.GET);
         settings.bind('snap-layouts-on-drag', delay, 'sensitive', Gio.SettingsBindFlags.GET);
+        bar.add(delay);
 
-        const look = new Adw.PreferencesGroup({title: 'Aspecto'});
+        // -- Ventanas encajadas
+        const snapped = new Adw.PreferencesGroup({title: 'Ventanas encajadas'});
+        page.add(snapped);
+        this._bindSwitch(snapped, 'snap-assist', 'Sugerir otras ventanas',
+            'Ofrece tus ventanas abiertas para llenar el espacio libre');
+        this._bindSwitch(snapped, 'snap-fill', 'Ocupar todo el espacio libre',
+            'Si una vecina cambió de tamaño, la nueva llena lo que queda');
+        this._bindSwitch(snapped, 'joint-resize', 'Redimensionar juntas',
+            'Arrastrar la línea entre dos ventanas contiguas cambia ambas');
+
+        // -- Apariencia
+        const look = new Adw.PreferencesGroup({title: 'Apariencia'});
         page.add(look);
         const gap = new Adw.SpinRow({
-            title: 'Separación entre ventanas ajustadas',
-            subtitle: 'En píxeles. Windows 11 no deja ninguna: las ventanas se tocan y tienen esquinas cuadradas',
+            title: 'Separación entre ventanas',
+            subtitle: 'Píxeles; 0 = se tocan, como en Windows 11',
             adjustment: new Gtk.Adjustment({lower: 0, upper: 48, step_increment: 2, page_increment: 8}),
         });
         settings.bind('window-gap', gap, 'value', Gio.SettingsBindFlags.DEFAULT);
@@ -443,14 +345,14 @@ export default class SnapAssistPreferences extends ExtensionPreferences {
         const modes = ['system', 'always', 'never'];
         const anim = new Adw.ComboRow({
             title: 'Animaciones',
-            model: Gtk.StringList.new(['Seguir la configuración del sistema', 'Siempre', 'Nunca']),
+            model: Gtk.StringList.new(['Las del sistema', 'Siempre', 'Nunca']),
         });
         const syncAnim = () => {
             anim.selected = Math.max(0, modes.indexOf(settings.get_string('animations')));
             const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
             anim.subtitle = iface.get_boolean('enable-animations')
-                ? 'El ajuste se anima como el resto de GNOME'
-                : 'Las animaciones de GNOME están desactivadas: el ajuste es instantáneo salvo que elijas «Siempre»';
+                ? ''
+                : 'GNOME las tiene desactivadas; solo «Siempre» las fuerza';
         };
         syncAnim();
         anim.connect('notify::selected', () => {
@@ -459,29 +361,11 @@ export default class SnapAssistPreferences extends ExtensionPreferences {
         settings.connect('changed::animations', syncAnim);
         look.add(anim);
 
-        const debug = new Adw.PreferencesGroup({
-            title: 'Solución de problemas',
-            description: 'Con el registro de depuración activo, síguelo con: journalctl --user -f -g snapassist',
-        });
-        page.add(debug);
-        this._bindSwitch(debug, 'debug', 'Registro de depuración', 'Registra cada ajuste, arrastre y tecla');
-
-        const about = new Adw.PreferencesGroup();
-        page.add(about);
-        const repo = this.metadata.url ?? 'https://github.com/oscaragredav/Snap-Assist-for-Linux';
-        const link = (title, subtitle, uri) => {
-            const row = new Adw.ActionRow({title, subtitle, activatable: true});
-            row.add_suffix(new Gtk.Image({icon_name: 'adw-external-link-symbolic'}));
-            row.connect('activated', () => {
-                if (Gtk.UriLauncher)
-                    new Gtk.UriLauncher({uri}).launch(this._window, null, null);
-                else
-                    Gtk.show_uri(this._window, uri, 0);
-            });
-            about.add(row);
-        };
-        link('Informar de un problema o sugerir una función', `${repo}/issues`, `${repo}/issues`);
-        link('Código fuente', repo, repo);
+        // -- Avanzado
+        const advanced = new Adw.PreferencesGroup({title: 'Avanzado'});
+        page.add(advanced);
+        this._bindSwitch(advanced, 'debug', 'Registro detallado',
+            'journalctl --user -f -g snapassist');
         return page;
     }
 

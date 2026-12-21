@@ -153,7 +153,7 @@ en la vista de actividades) y los restaura al desactivarse.
 ## Configuración
 
 Las preferencias se abren desde la aplicación **Extensiones** o con
-`snapassist prefs`. Páginas: *General*, *Plantillas* y *Atajos*. La
+`snapassist prefs`. Páginas: *Ajustes*, *Plantillas* y *Atajos*. La
 configuración vive en GSettings
 (`org.gnome.shell.extensions.snapassist`); la referencia de cada clave, el
 formato de las plantillas y la migración desde el `settings.json` del daemon

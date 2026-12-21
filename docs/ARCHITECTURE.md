@@ -206,7 +206,7 @@ de tamaño, ventanas con tamaño mínimo).
 ### 9. Preferencias (`prefs.js`)
 
 Proceso aparte (GTK4 + libadwaita) lanzado por la app Extensiones o
-`snapassist prefs`. Tres páginas: **General** (interruptores, retardo de la
+`snapassist prefs`. Tres páginas: **Ajustes** (interruptores, retardo de la
 barra, separación, animaciones, depuración y aviso de extensiones de tiling
 en conflicto con botón para desactivarlas), **Plantillas** (editor visual:
 crear, duplicar, dividir zonas, mover divisiones, ordenar, mostrar/ocultar) y
