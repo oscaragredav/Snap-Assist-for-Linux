@@ -91,7 +91,8 @@ cd Snap-Assist-for-Linux
 
 Se instala en `~/.local/bin/snapassist` (necesita `bash`, `gnome-extensions`,
 `gsettings` y `python3`). Salida: `0` correcto, `1` error o diagnóstico con
-FAIL, `2` uso incorrecto. Cada comando acepta `--help`.
+FAIL, `2` uso incorrecto. Cada comando acepta `--help`. `snapassist help` también resume el uso con el ratón, los atajos por
+defecto y cómo cambiarlos.
 
 ```
 snapassist <comando> [opciones]

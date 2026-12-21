@@ -91,6 +91,21 @@ Cada comando acepta --help. Ejemplos:
   snapassist shortcuts set focus-group '<Super><Alt>Tab'
   snapassist doctor
 
+Uso con el ratón:
+  Arrastra una ventana a un borde (mitad), a una esquina (cuarto) o arriba
+  (maximizar). Arrastra hacia el centro superior y aparece la barra de layouts.
+  Al encajar una ventana, Snap Assist ofrece las demás para llenar el resto.
+
+Atajos de teclado (los cuatro primeros se pueden cambiar con `shortcuts set`):
+  Super+Z              Abre los layouts            (show-snap-layouts)
+  Super+Alt+↑ / ↓      Mitad superior / inferior   (snap-top-half / snap-bottom-half)
+  Super+Alt+Tab        Trae el grupo al frente     (focus-group)
+  Super+←/→/↑/↓        Mitades, cuartos, maximizar, restaurar, minimizar y
+                       mover al monitor vecino, como Win+flechas (fijos)
+
+Cambiar atajos y layouts: `snapassist prefs` (páginas Atajos y Plantillas) o
+`snapassist shortcuts --help` y `snapassist layouts --help`.
+
 Códigos de salida: 0 correcto, 1 error o diagnóstico con FAIL, 2 uso incorrecto.
 TXT
 }
@@ -113,8 +128,9 @@ Uso: snapassist layouts <subcomando>
   list [--json]                      Lista plantillas en su orden efectivo
   add [id] [--name N] (--zones Z | --columns C | --rows C | --file F) [--force]
         Z = "x,y,w,h;x,y,w,h" en fracciones (0–1); C = "0.6,0.4" (fracciones
-        que se normalizan). id: custom:[a-z0-9._-]+ (si omites "custom:" se
-        añade; sin id se deriva del nombre). Máx. 10 zonas, sin solapar.
+        que se normalizan). id: custom:[a-z0-9][a-z0-9._-]{0,63} (si omites
+        "custom:" se añade; sin id se deriva del nombre). 1–10 zonas, sin solapar
+        y cubriendo el 100 % del área (sin huecos).
   remove <id>                        Borra una plantilla personalizada
   enable <id> | disable <id>         Muestra u oculta cualquier plantilla
   export [archivo]                   Escribe las personalizadas en JSON (stdout por defecto)
@@ -128,7 +144,11 @@ Uso: snapassist shortcuts <subcomando>
   set <acción> <acelerador>          p. ej. set show-snap-layouts '<Super>z'
                                      (también "Super+Alt+Tab"; "none" lo desactiva)
   reset [acción]                     Restaura el valor por defecto (todos sin acción)
-Acciones: show-snap-layouts, snap-top-half, snap-bottom-half, focus-group
+Acciones (atajo por defecto):
+  show-snap-layouts   Super+Z          Abre los layouts
+  snap-top-half       Super+Alt+↑      Encaja en la mitad superior
+  snap-bottom-half    Super+Alt+↓      Encaja en la mitad inferior
+  focus-group         Super+Alt+Tab    Trae al frente el grupo de la ventana activa
 TXT
     ;;
     reload) echo "Uso: snapassist reload [--print]
